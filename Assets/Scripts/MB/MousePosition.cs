@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace MB
@@ -14,18 +13,27 @@ namespace MB
 
         public Vector3 GetPosition()
         {
-            if (Camera.main)
-            {
-                Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                
-                Plane plane = new Plane(Vector3.up, Vector3.zero);
+            Ray ray = GetRay();
+            if (ray.direction == Vector3.zero) return Vector3.zero;
 
-                if (plane.Raycast(ray, out float distance))
-                {
-                    return ray.GetPoint(distance);
-                }
+            Plane plane = new Plane(Vector3.up, Vector3.zero);
+
+            if (plane.Raycast(ray, out float distance))
+            {
+                return ray.GetPoint(distance);
             }
             return Vector3.zero;
         }
+
+        public Ray GetRay()
+        {
+            if (Camera.main)
+            {
+                return Camera.main.ScreenPointToRay(Input.mousePosition);
+            }
+            return new Ray(Vector3.zero, Vector3.zero);
+        }
+        
+        public bool LeftClickDown => Input.GetMouseButtonDown(0);
     }
 }

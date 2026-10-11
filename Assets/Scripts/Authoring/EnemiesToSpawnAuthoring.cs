@@ -4,64 +4,67 @@ using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
-public class EnemiesToSpawnAuthoring : MonoBehaviour
+namespace Authoring
 {
-    [SerializeField] public List<EnemyToSpawnType> enemiesToSpawn = new List<EnemyToSpawnType>();
-
-    public class EnemiesToSpawnAuthoringBaker : Baker<EnemiesToSpawnAuthoring>
+    public class EnemiesToSpawnAuthoring : MonoBehaviour
     {
-        public override void Bake(EnemiesToSpawnAuthoring authoring)
+        [SerializeField] public List<EnemyToSpawnType> enemiesToSpawn = new List<EnemyToSpawnType>();
+
+        public class EnemiesToSpawnAuthoringBaker : Baker<EnemiesToSpawnAuthoring>
         {
-            BlobBuilder builder = new BlobBuilder(Allocator.Temp);
-
-            ref var root = ref builder.ConstructRoot<CEnemies>();
-
-            BlobBuilderArray<CEnemyType> blobBuilderArray = builder.Allocate(ref root.BlobEnemies, authoring.enemiesToSpawn.Count);
-
-            for (int i = 0; i < authoring.enemiesToSpawn.Count; ++i)
+            public override void Bake(EnemiesToSpawnAuthoring authoring)
             {
-                blobBuilderArray[i] = new CEnemyType()
+                BlobBuilder builder = new BlobBuilder(Allocator.Temp);
+
+                ref var root = ref builder.ConstructRoot<CEnemies>();
+
+                BlobBuilderArray<CEnemyType> blobBuilderArray = builder.Allocate(ref root.BlobEnemies, authoring.enemiesToSpawn.Count);
+
+                for (int i = 0; i < authoring.enemiesToSpawn.Count; ++i)
                 {
-                    EnemyType = authoring.enemiesToSpawn[i].EnemyType,
-                };
+                    blobBuilderArray[i] = new CEnemyType()
+                    {
+                        EnemyType = authoring.enemiesToSpawn[i].EnemyType,
+                    };
+                }
+
+                BlobAssetReference<CEnemies> blobAssetReference = builder.CreateBlobAssetReference<CEnemies>(Allocator.Persistent);
+                builder.Dispose();
+                AddBlobAsset(ref blobAssetReference, out _);
+
+                Entity entity = GetEntity(TransformUsageFlags.None);
+                AddComponent(entity, new EnemiesHolder
+                {
+                    EnemiesReference = blobAssetReference,
+                });
             }
-
-            BlobAssetReference<CEnemies> blobAssetReference = builder.CreateBlobAssetReference<CEnemies>(Allocator.Persistent);
-            builder.Dispose();
-            AddBlobAsset(ref blobAssetReference, out _);
-
-            Entity entity = GetEntity(TransformUsageFlags.None);
-            AddComponent(entity, new EnemiesHolder
-            {
-                EnemiesReference = blobAssetReference,
-            });
         }
     }
-}
 
-public struct EnemiesHolder : IComponentData
-{
-    public BlobAssetReference<CEnemies> EnemiesReference;
-}
+    public struct EnemiesHolder : IComponentData
+    {
+        public BlobAssetReference<CEnemies> EnemiesReference;
+    }
 
-[Serializable]
-public class EnemyToSpawnType
-{
-    public EnemyTypes EnemyType;
-}
+    [Serializable]
+    public class EnemyToSpawnType
+    {
+        public EnemyTypes EnemyType;
+    }
 
-public struct CEnemies
-{
-    public BlobArray<CEnemyType> BlobEnemies;
-}
+    public struct CEnemies
+    {
+        public BlobArray<CEnemyType> BlobEnemies;
+    }
 
-public struct CEnemyType
-{
-    public EnemyTypes EnemyType;
-}
+    public struct CEnemyType
+    {
+        public EnemyTypes EnemyType;
+    }
 
-public enum EnemyTypes : byte
-{
-    Ranged,
-    Melee,
+    public enum EnemyTypes : byte
+    {
+        Ranged,
+        Melee,
+    }
 }
