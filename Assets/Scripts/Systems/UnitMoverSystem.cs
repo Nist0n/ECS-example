@@ -4,7 +4,6 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Transforms;
-using static MB.MousePosition;
 
 namespace Systems
 {
@@ -12,36 +11,62 @@ namespace Systems
     [UpdateAfter(typeof(StaminaSystem))]
     internal partial struct UnitMoverSystem : ISystem
     {
-        private const float StopDistanceSq = 0.5f;
+        private EntityQuery _unitsQuery;
 
+        public void OnCreate(ref SystemState state)
+        {
+            state.RequireForUpdate<CCursor>();
+            
+            _unitsQuery = SystemAPI.QueryBuilder()
+                .WithAll<LocalTransform, CMoveSpeed, PhysicsVelocity, CStamina, Exhausted>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
+                .Build();
+        }
+        
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float dt = SystemAPI.Time.DeltaTime;
-            float3 targetPos = Instance.GetPosition();
-            
-            foreach (var (transform, moveSpeed, velocity, stamina, exhausted) in
-                     SystemAPI.Query<RefRW<LocalTransform>, RefRO<CMoveSpeed>,
-                                     RefRW<PhysicsVelocity>, RefRW<CStamina>, EnabledRefRW<Exhausted>>()
-                         .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState))
+            var job = new UnitMoverJob
             {
-                float3 toTarget = targetPos - transform.ValueRO.Position;
+                DeltaTime = SystemAPI.Time.DeltaTime,
+                TargetPosition = SystemAPI.GetSingleton<CCursor>().GroundPosition,
+            };
+
+            state.Dependency = job.ScheduleParallel(_unitsQuery, state.Dependency);
+        }
+
+        [BurstCompile]
+        public partial struct UnitMoverJob : IJobEntity
+        {
+            private const float StopDistanceSq = 0.5f;
+
+            public float DeltaTime;
+            public float3 TargetPosition;
+
+            public void Execute(
+                ref LocalTransform transform,
+                in CMoveSpeed moveSpeed,
+                ref PhysicsVelocity velocity,
+                ref CStamina stamina,
+                EnabledRefRW<Exhausted> exhausted)
+            {
+                float3 toTarget = TargetPosition - transform.Position;
                 float distSq = math.lengthsq(toTarget);
 
                 if (exhausted.ValueRO || distSq < StopDistanceSq)
                 {
-                    velocity.ValueRW.Linear = float3.zero; 
-                    velocity.ValueRW.Angular = float3.zero;
-                    continue;                              
+                    velocity.Linear = float3.zero;
+                    velocity.Angular = float3.zero;
+                    return;
                 }
-                
+
                 float3 direction = toTarget * math.rsqrt(distSq);
 
-                transform.ValueRW.Rotation = quaternion.LookRotationSafe(direction, math.up());
-                velocity.ValueRW.Linear = direction * moveSpeed.ValueRO.Speed;
-                velocity.ValueRW.Angular = float3.zero;
+                transform.Rotation = quaternion.LookRotationSafe(direction, math.up());
+                velocity.Linear = direction * moveSpeed.Speed;
+                velocity.Angular = float3.zero;
 
-                stamina.ValueRW.Current -= stamina.ValueRO.DrainPerSecond * dt;
+                stamina.Current -= stamina.DrainPerSecond * DeltaTime;
             }
         }
     }

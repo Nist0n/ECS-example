@@ -5,35 +5,53 @@ using Unity.Mathematics;
 
 namespace Systems
 {
-    [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
-    [UpdateBefore(typeof(UnitMoverSystem))] 
+    [UpdateBefore(typeof(UnitMoverSystem))]
     internal partial struct StaminaSystem : ISystem
     {
+        private EntityQuery _staminaQuery;
+
+        public void OnCreate(ref SystemState state)
+        {
+            _staminaQuery = SystemAPI.QueryBuilder()
+                .WithAll<CStamina, Exhausted>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
+                .Build();
+        }
+
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float dt = SystemAPI.Time.DeltaTime;
+            var job = new StaminaJob
+            {
+                DeltaTime = SystemAPI.Time.DeltaTime,
+            };
 
-            foreach (var (stamina, exhausted) in
-                     SystemAPI.Query<RefRW<CStamina>, EnabledRefRW<Exhausted>>()
-                         .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState))
+            state.Dependency = job.ScheduleParallel(_staminaQuery, state.Dependency);
+        }
+
+        [BurstCompile]
+        public partial struct StaminaJob : IJobEntity
+        {
+            public float DeltaTime;
+
+            public void Execute(ref CStamina stamina, EnabledRefRW<Exhausted> exhausted)
             {
                 if (exhausted.ValueRO)
                 {
-                    float rate = stamina.ValueRO.Max / math.max(stamina.ValueRO.RecoveryDuration, 0.0001f);
-                    stamina.ValueRW.Current = math.min(stamina.ValueRO.Current + rate * dt, stamina.ValueRO.Max);
+                    float rate = stamina.Max / math.max(stamina.RecoveryDuration, 0.0001f);
+                    stamina.Current = math.min(stamina.Current + rate * DeltaTime, stamina.Max);
 
-                    if (stamina.ValueRO.Current >= stamina.ValueRO.Max)
+                    if (stamina.Current >= stamina.Max)
                     {
-                        stamina.ValueRW.Current = stamina.ValueRO.Max;
-                        exhausted.ValueRW = false;  
+                        stamina.Current = stamina.Max;
+                        exhausted.ValueRW = false;
                     }
                 }
-                else if (stamina.ValueRO.Current <= 0f)
+                else if (stamina.Current <= 0f)
                 {
-                    stamina.ValueRW.Current = 0f;
-                    exhausted.ValueRW = true;    
+                    stamina.Current = 0f;
+                    exhausted.ValueRW = true;
                 }
             }
         }

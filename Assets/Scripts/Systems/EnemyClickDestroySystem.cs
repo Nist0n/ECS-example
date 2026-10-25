@@ -1,49 +1,73 @@
 using Authoring;
-using MB;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
 using Unity.Physics;
-using UnityEngine;
 
 namespace Systems
 {
     [UpdateInGroup(typeof(SimulationSystemGroup))]
-    public partial struct EnemyClickDestroySystem : ISystem
+    [UpdateAfter(typeof(CursorPositionSystem))]
+    internal partial struct EnemyClickDestroySystem : ISystem
     {
         private const float RayLength = 1000f;
 
         public void OnCreate(ref SystemState state)
         {
-            state.RequireForUpdate<EndSimulationEntityCommandBufferSystem.Singleton>();
             state.RequireForUpdate<PhysicsWorldSingleton>();
+            state.RequireForUpdate<CCursor>();
         }
 
+        [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            if (!MousePosition.Instance) return;
-            if (!MousePosition.Instance.LeftClickDown) return;
+            CCursor cursor = SystemAPI.GetSingleton<CCursor>();
+            if (!cursor.LeftClickDown) return;
+            if (math.lengthsq(cursor.RayDirection) < 1e-12f) return;
 
-            UnityEngine.Ray ray = MousePosition.Instance.GetRay();
-            if (ray.direction == Vector3.zero) return;
-            
-            PhysicsWorldSingleton physicsWorld = SystemAPI.GetSingleton<PhysicsWorldSingleton>();
+            EntityCommandBuffer ecb = new EntityCommandBuffer(Allocator.TempJob);
 
-            RaycastInput input = new RaycastInput
+            var job = new ClickDestroyJob
             {
-                Start = ray.origin,
-                End = ray.GetPoint(RayLength),
-                Filter = CollisionFilter.Default,
+                Ecb = ecb.AsParallelWriter(),
+                World = SystemAPI.GetSingleton<PhysicsWorldSingleton>().PhysicsWorld,
+                StaminaLookup = SystemAPI.GetComponentLookup<CStamina>(true),
+                RayStart = cursor.RayOrigin,
+                RayEnd = cursor.RayOrigin + cursor.RayDirection * RayLength,
             };
 
-            if (!physicsWorld.CastRay(input, out Unity.Physics.RaycastHit hit)) return;
+            state.Dependency = job.Schedule(state.Dependency);
             
-            if (!SystemAPI.HasComponent<CStamina>(hit.Entity)) return;
-
-            EntityCommandBuffer ecb = new EntityCommandBuffer(Allocator.Temp);
-
-            ecb.DestroyEntity(hit.Entity);
-            
+            state.Dependency.Complete();
             ecb.Playback(state.EntityManager);
+            ecb.Dispose();
+        }
+
+        [BurstCompile]
+        public struct ClickDestroyJob : IJob
+        {
+            public EntityCommandBuffer.ParallelWriter Ecb;
+            [ReadOnly] public PhysicsWorld World;
+            [ReadOnly] public ComponentLookup<CStamina> StaminaLookup;
+            public float3 RayStart;
+            public float3 RayEnd;
+
+            public void Execute()
+            {
+                RaycastInput input = new RaycastInput
+                {
+                    Start = RayStart,
+                    End = RayEnd,
+                    Filter = CollisionFilter.Default,
+                };
+
+                if (!World.CastRay(input, out RaycastHit hit)) return;
+                if (!StaminaLookup.HasComponent(hit.Entity)) return;
+
+                Ecb.DestroyEntity(0, hit.Entity);
+            }
         }
     }
 }
