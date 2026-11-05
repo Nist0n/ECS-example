@@ -382,6 +382,7 @@ MonoBehaviour:
   - EnemyType: 0
   - EnemyType: 1
   - EnemyType: 0
+  - EnemyType: 2
 --- !u!114 &1327165001
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -432,6 +433,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EnemiesHolderAuthoring
   rangedPrefab: {fileID: 5826614250479820936, guid: bf9bc7a6f512f9c41b905eb3681fd1e4, type: 3}
   meleePrefab: {fileID: 7584394257594697602, guid: b6f5308b17af3a14481e0304ccd7dd58, type: 3}
+  greenPrefab: {fileID: 9000000000000000001, guid: 301bc7660fec4e888e9aab5f4305720b, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

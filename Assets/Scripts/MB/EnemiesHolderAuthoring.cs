@@ -6,6 +6,7 @@ public class EnemiesHolderAuthoring : MonoBehaviour
 {
     public GameObject rangedPrefab;
     public GameObject meleePrefab;
+    public GameObject greenPrefab;
 
     public class EnemiesHolderBaker : Baker<EnemiesHolderAuthoring>
     {
@@ -17,6 +18,7 @@ public class EnemiesHolderAuthoring : MonoBehaviour
             {
                 RangedPrefab = GetEntity(authoring.rangedPrefab, TransformUsageFlags.Dynamic),
                 MeleePrefab = GetEntity(authoring.meleePrefab, TransformUsageFlags.Dynamic),
+                GreenPrefab = GetEntity(authoring.greenPrefab, TransformUsageFlags.Dynamic),
             });
         }
     }
@@ -26,4 +28,5 @@ public struct CEnemiesHolder : IComponentData
 {
     public Entity RangedPrefab;
     public Entity MeleePrefab;
+    public Entity GreenPrefab;
 }

@@ -48,6 +48,7 @@ namespace Systems
                 EnemyTypes type = queue[index].EnemyType;
                 Entity prefab;
                 if (type == EnemyTypes.Melee) prefab = prefabs.MeleePrefab;
+                else if (type == EnemyTypes.Green) prefab = prefabs.GreenPrefab;
                 else prefab = prefabs.RangedPrefab;
 
                 if (prefab != Entity.Null)
