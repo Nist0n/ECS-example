@@ -18,7 +18,8 @@ namespace Systems
             state.RequireForUpdate<CCursor>();
             
             _unitsQuery = SystemAPI.QueryBuilder()
-                .WithAll<LocalTransform, CMoveSpeed, PhysicsVelocity, CStamina, Exhausted>()
+                .WithAll<LocalTransform, CMoveSpeed, CSpeedField, CSpeedBoost,
+                         PhysicsVelocity, CStamina, Exhausted>()
                 .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
                 .Build();
         }
@@ -46,6 +47,8 @@ namespace Systems
             public void Execute(
                 ref LocalTransform transform,
                 in CMoveSpeed moveSpeed,
+                in CSpeedField speedField,
+                in CSpeedBoost speedBoost,
                 ref PhysicsVelocity velocity,
                 ref CStamina stamina,
                 EnabledRefRW<Exhausted> exhausted)
@@ -61,9 +64,11 @@ namespace Systems
                 }
 
                 float3 direction = toTarget * math.rsqrt(distSq);
+                
+                float speed = moveSpeed.Speed * speedField.Multiplier * speedBoost.Multiplier;
 
                 transform.Rotation = quaternion.LookRotationSafe(direction, math.up());
-                velocity.Linear = direction * moveSpeed.Speed;
+                velocity.Linear = direction * speed;
                 velocity.Angular = float3.zero;
 
                 stamina.Current -= stamina.DrainPerSecond * DeltaTime;
