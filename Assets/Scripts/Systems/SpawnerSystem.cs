@@ -20,6 +20,9 @@ namespace Systems
             // CSpawnerRuntime — например при входе в Play Mode посреди компиляции.
             state.RequireForUpdate<CSpawner>();
             state.RequireForUpdate<CSpawnerRuntime>();
+
+            // Счётчик создаётся EnemyCountSystem при старте мира.
+            state.RequireForUpdate<CEnemyCount>();
         }
 
         [BurstCompile]
@@ -28,10 +31,14 @@ namespace Systems
             ref BlobArray<CEnemyType> queue = ref SystemAPI.GetSingleton<EnemiesHolder>().EnemiesReference.Value.BlobEnemies;
         
             CEnemiesHolder prefabs = SystemAPI.GetSingleton<CEnemiesHolder>();
-            
+
+            Entity counterEntity = SystemAPI.GetSingletonEntity<CEnemyCount>();
+            CEnemyCount counter = SystemAPI.GetSingleton<CEnemyCount>();
+
             EntityCommandBuffer ecb = new  EntityCommandBuffer(Allocator.Temp);
 
             bool finished = true;
+            int spawned = 0;
 
             foreach (var (spawner, runtime) in
                      SystemAPI.Query<RefRW<CSpawner>, RefRW<CSpawnerRuntime>>())
@@ -49,6 +56,8 @@ namespace Systems
                 Entity prefab;
                 if (type == EnemyTypes.Melee) prefab = prefabs.MeleePrefab;
                 else if (type == EnemyTypes.Green) prefab = prefabs.GreenPrefab;
+                else if (type == EnemyTypes.Purple) prefab = prefabs.PurplePrefab;
+                else if (type == EnemyTypes.Yellow) prefab = prefabs.YellowPrefab;
                 else prefab = prefabs.RangedPrefab;
 
                 if (prefab != Entity.Null)
@@ -57,6 +66,7 @@ namespace Systems
                     float3 max = math.max(spawner.ValueRO.SpawnBound1, spawner.ValueRO.SpawnBound2);
 
                     Spawn(ecb, prefab, runtime.ValueRW.Rng.NextFloat3(min, max));
+                    spawned++;
                 }
 
                 runtime.ValueRW.SpawnedCount++;
@@ -64,6 +74,12 @@ namespace Systems
             }
             
             ecb.Playback(state.EntityManager);
+
+            if (spawned > 0)
+            {
+                counter.Value += spawned;
+                SystemAPI.SetComponent(counterEntity, counter);
+            }
         
             if (finished) state.Enabled = false;
         }

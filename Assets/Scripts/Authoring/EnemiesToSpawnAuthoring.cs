@@ -67,5 +67,7 @@ namespace Authoring
         Ranged,
         Melee,
         Green,
+        Purple,
+        Yellow,
     }
 }

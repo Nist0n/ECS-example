@@ -18,6 +18,7 @@ namespace Systems
         {
             state.RequireForUpdate<PhysicsWorldSingleton>();
             state.RequireForUpdate<CCursor>();
+            state.RequireForUpdate<CEnemyCount>();
         }
 
         [BurstCompile]
@@ -27,13 +28,16 @@ namespace Systems
             if (!cursor.LeftClickDown) return;
             if (math.lengthsq(cursor.RayDirection) < 1e-12f) return;
 
+            Entity counterEntity = SystemAPI.GetSingletonEntity<CEnemyCount>();
             EntityCommandBuffer ecb = new EntityCommandBuffer(Allocator.TempJob);
+            NativeReference<int> destroyedCount = new NativeReference<int>(Allocator.TempJob);
 
             var job = new ClickDestroyJob
             {
                 Ecb = ecb.AsParallelWriter(),
                 World = SystemAPI.GetSingleton<PhysicsWorldSingleton>().PhysicsWorld,
                 StaminaLookup = SystemAPI.GetComponentLookup<CStamina>(true),
+                DestroyedCount = destroyedCount,
                 RayStart = cursor.RayOrigin,
                 RayEnd = cursor.RayOrigin + cursor.RayDirection * RayLength,
             };
@@ -43,6 +47,16 @@ namespace Systems
             state.Dependency.Complete();
             ecb.Playback(state.EntityManager);
             ecb.Dispose();
+
+            if (destroyedCount.Value > 0)
+            {
+                CEnemyCount counter = SystemAPI.GetSingleton<CEnemyCount>();
+                counter.Value -= destroyedCount.Value;
+                if (counter.Value < 0) counter.Value = 0;
+                SystemAPI.SetComponent(counterEntity, counter);
+            }
+
+            destroyedCount.Dispose();
         }
 
         [BurstCompile]
@@ -51,6 +65,7 @@ namespace Systems
             public EntityCommandBuffer.ParallelWriter Ecb;
             [ReadOnly] public PhysicsWorld World;
             [ReadOnly] public ComponentLookup<CStamina> StaminaLookup;
+            public NativeReference<int> DestroyedCount;
             public float3 RayStart;
             public float3 RayEnd;
 
@@ -67,6 +82,7 @@ namespace Systems
                 if (!StaminaLookup.HasComponent(hit.Entity)) return;
 
                 Ecb.DestroyEntity(0, hit.Entity);
+                DestroyedCount.Value++;
             }
         }
     }
