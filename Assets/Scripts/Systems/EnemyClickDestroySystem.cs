@@ -37,6 +37,7 @@ namespace Systems
                 Ecb = ecb.AsParallelWriter(),
                 World = SystemAPI.GetSingleton<PhysicsWorldSingleton>().PhysicsWorld,
                 StaminaLookup = SystemAPI.GetComponentLookup<CStamina>(true),
+                DeathLookup = SystemAPI.GetComponentLookup<DeathRequest>(false),
                 DestroyedCount = destroyedCount,
                 RayStart = cursor.RayOrigin,
                 RayEnd = cursor.RayOrigin + cursor.RayDirection * RayLength,
@@ -65,6 +66,7 @@ namespace Systems
             public EntityCommandBuffer.ParallelWriter Ecb;
             [ReadOnly] public PhysicsWorld World;
             [ReadOnly] public ComponentLookup<CStamina> StaminaLookup;
+            public ComponentLookup<DeathRequest> DeathLookup;
             public NativeReference<int> DestroyedCount;
             public float3 RayStart;
             public float3 RayEnd;
@@ -80,8 +82,11 @@ namespace Systems
 
                 if (!World.CastRay(input, out RaycastHit hit)) return;
                 if (!StaminaLookup.HasComponent(hit.Entity)) return;
+                if (!DeathLookup.HasComponent(hit.Entity)) return;
+                if (DeathLookup.IsComponentEnabled(hit.Entity)) return;
 
-                Ecb.DestroyEntity(0, hit.Entity);
+                // Don't destroy immediately: play the death clip first.
+                Ecb.SetComponentEnabled<DeathRequest>(0, hit.Entity, true);
                 DestroyedCount.Value++;
             }
         }

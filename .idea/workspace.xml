@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="92d5ee74-2bda-41af-8888-1cc63b00760c" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/Assets/.mcp_auth_token" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/.mcp_auth_token" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Prefabs/EnemyYellow.prefab" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Prefabs/EnemyYellow.prefab" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Scenes/SampleScene/SubScene.unity" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scenes/SampleScene/SubScene.unity" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Systems/EnemyClickDestroySystem.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Systems/EnemyClickDestroySystem.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Systems/SpawnerSystem.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Systems/SpawnerSystem.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Settings/DefaultVolumeProfile.asset" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Settings/DefaultVolumeProfile.asset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-HDRP LIT.shadergraph.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-HDRP LIT.shadergraph.meta" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-HDRP UNLIT.shadergraph.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-HDRP UNLIT.shadergraph.meta" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-URP Lit.shadergraph.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-URP Lit.shadergraph.meta" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-URP Unlit.shadergraph.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/TextMesh Pro/Shaders/TMP_SDF-URP Unlit.shadergraph.meta" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/CHANGELOG.md" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/CHANGELOG.md.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/CameraFrameTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/CameraFrameTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/DebugMarkerTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/DebugMarkerTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorBuildTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorBuildTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorSceneTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorSceneTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/EditorTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/Icons.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/Icons/mcp-brain.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/Icons/mcp-brain.png.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/Icons/mcp-gear.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/Icons/mcp-gear.png.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpBridgeEditor.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpBridgeEditor.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpClaudeDesktopConfigurator.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpClaudeDesktopConfigurator.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpEditorBridge.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpEditorBridge.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpInstanceDiscovery.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpInstanceDiscovery.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpPythonDownloader.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpPythonDownloader.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarButton.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarButton.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarPopup.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarPopup.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarPopup.uss" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/McpToolbarPopup.uss.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/PrefabEditTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/PrefabEditTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/ScreenshotTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/ScreenshotTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/VideoRecorderTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/VideoRecorderTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/io.realvirtual.mcp.editor.asmdef" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Editor/io.realvirtual.mcp.editor.asmdef.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/LICENSE.md" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/LICENSE.md.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/README.md" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/README.md.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpBridge.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpBridge.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpLog.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpLog.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpMainThreadDispatcher.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpMainThreadDispatcher.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpParamAttribute.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpParamAttribute.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpResourceRegistry.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpResourceRegistry.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolAttribute.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolAttribute.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolCallTracker.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolCallTracker.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolRegistry.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpToolRegistry.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/AssetStoreValidatorTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/AssetStoreValidatorTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/ComponentTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/ComponentTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/GameObjectTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/GameObjectTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/MaterialTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/MaterialTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/PhysicsTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/PhysicsTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/PrefabTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/PrefabTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/SceneTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/SceneTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/SimulationTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/SimulationTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/ToolHelpers.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/ToolHelpers.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/TransformTools.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpTools/TransformTools.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpVersion.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpVersion.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpWebSocketHandler.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/McpWebSocketHandler.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Plugins.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Plugins/websocket-sharp.dll" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Plugins/websocket-sharp.dll.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ComponentDeserializer.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ComponentDeserializer.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ComponentSerializer.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ComponentSerializer.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/MComponentTypeResolver.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/MComponentTypeResolver.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/McpSafeJson.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/McpSafeJson.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ReflectionCache.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/Serialization/ReflectionCache.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/io.realvirtual.mcp.asmdef" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Runtime/io.realvirtual.mcp.asmdef.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectCreate.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectCreate.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectDestroy.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectDestroy.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectDestroyWithChildren.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectDestroyWithChildren.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectNotFound.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestGameObjectNotFound.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMaterialSetColor.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMaterialSetColor.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMaterialSetColorNoRenderer.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMaterialSetColorNoRenderer.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpAttributeStubGuard.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpAttributeStubGuard.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpConfigPythonPath.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpConfigPythonPath.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpDeployerIdempotent.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpDeployerIdempotent.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpPythonDeployment.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpPythonDeployment.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpSceneFindAndComponents.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpSceneFindAndComponents.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpSimulationStatus.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpSimulationStatus.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpStandaloneToolDiscovery.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpStandaloneToolDiscovery.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolCallErrorHandling.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolCallErrorHandling.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolDiscovery.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolDiscovery.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolInputSchemaWithParams.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolInputSchemaWithParams.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolSchemaGeneration.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestMcpToolSchemaGeneration.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPhysicsAddDuplicateRigidbody.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPhysicsAddDuplicateRigidbody.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPhysicsAddRigidbody.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPhysicsAddRigidbody.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPrefabInstantiate.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestPrefabInstantiate.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestToolHelpersFindGameObject.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestToolHelpersFindGameObject.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformSetParent.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformSetParent.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformSetPosition.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformSetPosition.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformWithRigidbody.cs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/TestTransformWithRigidbody.cs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/io.realvirtual.mcp.tests.asmdef" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Tests/io.realvirtual.mcp.tests.asmdef.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Third Party Notices.md" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/Third Party Notices.md.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-menu.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-menu.png.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-setup.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-setup.png.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-tools.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/docs/mcp-tools.png.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/package.json" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/io.realvirtual.mcp/package.json.meta" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/manifest.json" beforeDir="false" afterPath="$PROJECT_DIR$/Packages/manifest.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Packages/packages-lock.json" beforeDir="false" afterPath="$PROJECT_DIR$/Packages/packages-lock.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/ProjectSettings/EntitiesClientSettings.asset" beforeDir="false" afterPath="$PROJECT_DIR$/ProjectSettings/EntitiesClientSettings.asset" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="ProjectColorInfo"><![CDATA[{
+  "associatedIndex": 8
+}]]></component>
+  <component name="ProjectId" id="3MxuCf0r6o5zMxNPQhek8XTxNtc" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "git-widget-placeholder": "main",
+    "kotlin-language-version-configured": "true"
+  }
+}]]></component>
+  <component name="SpellCheckerSettings" RuntimeDictionaries="0" Folders="0" CustomDictionaries="0" DefaultDictionary="application-level" UseSingleDictionary="true" transferred="true" />
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="92d5ee74-2bda-41af-8888-1cc63b00760c" name="Changes" comment="" />
+      <created>1796304414925</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1796304414925</updated>
+    </task>
+    <servers />
+  </component>
+</project>

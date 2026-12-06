@@ -1,0 +1,21 @@
+{
+    "name": "Game.Bootstrap",
+    "rootNamespace": "Game.Bootstrap",
+    "references": [
+        "Game.Core",
+        "Unity.Entities",
+        "Unity.Collections",
+        "Unity.Transforms",
+        "Unity.Physics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "precompiledReferences": [],
+    "autoRefresh": true,
+    "useTrades": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "overrideReferences": false,
+    "enabled": true
+}

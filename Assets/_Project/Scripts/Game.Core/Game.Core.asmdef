@@ -1,0 +1,24 @@
+{
+    "name": "Game.Core",
+    "rootNamespace": "Game",
+    "references": [
+        "Unity.Entities",
+        "Unity.Mathematics",
+        "Unity.Collections",
+        "Unity.Burst",
+        "Unity.Physics",
+        "Unity.Transforms",
+        "Unity.Entities.Graphics",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "precompiledReferences": [],
+    "autoRefresh": true,
+    "useTrades": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "overrideReferences": false,
+    "enabled": true
+}

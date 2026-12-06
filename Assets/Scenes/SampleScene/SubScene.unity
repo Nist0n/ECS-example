@@ -708,10 +708,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b3058ca74de8d294480898038a2afe23, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EnemiesHolderAuthoring
-  rangedPrefab: {fileID: 5826614250479820936, guid: bf9bc7a6f512f9c41b905eb3681fd1e4, type: 3}
-  meleePrefab: {fileID: 7584394257594697602, guid: b6f5308b17af3a14481e0304ccd7dd58, type: 3}
-  greenPrefab: {fileID: 7584394257594697602, guid: 301bc7660fec4e888e9aab5f4305720b, type: 3}
-  purplePrefab: {fileID: 7584394257594697602, guid: a1b2c3d4e5f6789012345678abcdef01, type: 3}
+  rangedPrefab: {fileID: 361668647332766675, guid: 30eb1ccb09b14fb43adce3510da427f6, type: 3}
+  meleePrefab: {fileID: 361668647332766675, guid: 30eb1ccb09b14fb43adce3510da427f6, type: 3}
+  greenPrefab: {fileID: 361668647332766675, guid: 30eb1ccb09b14fb43adce3510da427f6, type: 3}
+  purplePrefab: {fileID: 361668647332766675, guid: 30eb1ccb09b14fb43adce3510da427f6, type: 3}
   yellowPrefab: {fileID: 7584394257594697602, guid: f8e3b2a1d5c4967023abc489d5e6f7a8, type: 3}
 --- !u!114 &1327165004
 MonoBehaviour:
