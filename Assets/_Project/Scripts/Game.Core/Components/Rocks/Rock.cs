@@ -5,7 +5,6 @@ namespace Game.Core.Components
 {
     /// <summary>
     /// Placeholder rock enemy (sphere). Moves toward the player along the flow field.
-    /// AGENTS.md §3.4.
     /// </summary>
     public struct Rock : IComponentData
     {
@@ -16,11 +15,11 @@ namespace Game.Core.Components
 
     /// <summary>
     /// Static obstacle that blocks the pathfinding grid (placeholder cube). Created by
-    /// <c>ObstacleSpawnSystem</c>; consumed by <c>ObstacleGridBuildSystem</c>. AGENTS.md §3.4 (TreeObstacle analog).
+    /// <c>ObstacleSpawnSystem</c>; consumed by <c>ObstacleGridBuildSystem</c>.
     /// </summary>
     public struct GridObstacle : IComponentData
     {
         /// <summary>Obstacle half-extent on XZ, used to inflate blocked grid cells.</summary>
-        public float Radius;
+        public float HalfExtent;
     }
 }

@@ -71,7 +71,6 @@ namespace Game.Core.Systems
     /// with render components (Entities Graphics). One-time, idempotent.
     /// The spawn runs in OnUpdate (first frame) rather than OnCreate, because managed Unity
     /// asset operations (Mesh/Material/Shader) are not safe during bootstrap's OnCreate.
-    /// AGENTS.md §4.1.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     public partial struct MowerSpawnSystem : ISystem
@@ -120,7 +119,8 @@ namespace Game.Core.Systems
             em.AddSharedComponent(mower, new PhysicsWorldIndex(0));
             em.AddComponentData(mower, new PhysicsVelocity());
             var massProperties = MassProperties.CreateBox(new float3(1f, 1f, 1f));
-            em.AddComponentData(mower, PhysicsMass.CreateDynamic(massProperties, 1f));
+            // Heavy mower: rocks collide with it physically, but cannot shove it across the field.
+            em.AddComponentData(mower, PhysicsMass.CreateDynamic(massProperties, 1000f));
             em.AddComponentData(mower, new PhysicsGravityFactor { Value = 0f });
 
             var boxGeometry = new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f, 1f, 1f) };

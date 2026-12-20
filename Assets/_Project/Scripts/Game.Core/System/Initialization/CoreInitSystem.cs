@@ -5,7 +5,7 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Init, OrderFirst. Creates the singleton runtime components (RunState, PlayerIntent, CameraRigState)
-    /// before any other system starts. AGENTS.md §4.1.
+    /// before any other system starts.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup), OrderFirst = true)]
     public partial struct CoreInitSystem : ISystem

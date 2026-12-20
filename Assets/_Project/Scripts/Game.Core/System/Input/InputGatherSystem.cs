@@ -8,9 +8,10 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Managed: reads WASD/Arrow keys (Input System + legacy fallback) → <see cref="PlayerIntent"/> singleton.
-    /// Runs in InputSystemGroup (VariableRate). Gated by RunState.Phase. AGENTS.md §4.2.
+    /// Runs in FixedStep before player control. Gated by RunState.Phase.
     /// </summary>
-    [UpdateInGroup(typeof(InputSystemGroup))]
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateBefore(typeof(PlayerControlSystem))]
     public partial struct InputGatherSystem : ISystem
     {
         public void OnUpdate(ref SystemState state)

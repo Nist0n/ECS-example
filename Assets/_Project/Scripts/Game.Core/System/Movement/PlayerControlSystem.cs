@@ -2,16 +2,18 @@ using Unity.Burst;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
+using Unity.Physics.Systems;
 using Unity.Transforms;
 using Game.Core.Components;
 
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// FixedStep/PrePhysics, after BeginFixedStep. Reads PlayerIntent + MowerStats, writes PhysicsVelocity.
-    /// Intent → velocity; camera-facing rotation. AGENTS.md §4.3.
+    /// FixedStep, before physics. Reads PlayerIntent + MowerStats, writes PhysicsVelocity.
+    /// Intent → velocity; camera-facing rotation.
     /// </summary>
-    [UpdateInGroup(typeof(PrePhysicsSystemGroup))]
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateBefore(typeof(PhysicsSystemGroup))]
     public partial struct PlayerControlSystem : ISystem
     {
         EntityQuery m_Query;

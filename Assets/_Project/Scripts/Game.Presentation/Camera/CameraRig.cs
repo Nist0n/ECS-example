@@ -6,7 +6,7 @@ namespace Game.Presentation.Camera
 {
     /// <summary>
     /// Applies the ECS <see cref="CameraRigState"/> to the Main Camera (orthographic top-down).
-    /// The camera is a Unity engine object — it cannot be driven from pure ECS. AGENTS.md §2.3.
+    /// The camera is a Unity engine object - it cannot be driven from pure ECS.
     /// </summary>
     public class CameraRig : MonoBehaviour
     {

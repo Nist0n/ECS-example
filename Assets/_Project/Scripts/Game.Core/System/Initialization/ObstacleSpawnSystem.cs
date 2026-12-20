@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
@@ -8,32 +9,30 @@ using Game.Core.Components;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Init, after the mower exists. Scatters static placeholder cubes ("obstacles") across the field.
-    /// Each cube is a static Unity Physics body (collider + world index, no velocity) and carries a
-    /// <see cref="GridObstacle"/> so <c>ObstacleGridBuildSystem</c> can block its cells.
-    /// Runs once. AGENTS.md §4.1 / §9.1 п.9.
+    /// Init, after the mower exists. Scatters static placeholder cube obstacles across the field.
+    /// Each cube is a static Unity Physics body with a <see cref="GridObstacle"/> so the grid builder
+    /// can block its cells. Runs once.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     [UpdateAfter(typeof(MowerSpawnSystem))]
     public partial struct ObstacleSpawnSystem : ISystem
     {
         const int ObstacleCount = 28;
-        const float MinPlayerClearance = 12f;
+        const float MinPlayerClearance = 10f;
+        const float MinGapBetweenObstacles = 2f;
         const float EdgeMargin = 2f;
-
-        bool m_Done;
 
         public void OnUpdate(ref SystemState state)
         {
-            if (m_Done)
+            var obstacles = SystemAPI.QueryBuilder().WithAll<GridObstacle>().Build();
+            if (!obstacles.IsEmptyIgnoreFilter)
                 return;
-            m_Done = true;
 
             var em = state.EntityManager;
             var rng = new Random(0x0B57AC1Eu);
 
-            var centers = new System.Collections.Generic.List<float3>();
-            var radii = new System.Collections.Generic.List<float>();
+            var centers = new List<float2>(ObstacleCount);
+            var halfExtents = new List<float>(ObstacleCount);
 
             var mesh = PrimitiveRenderData.CubeMesh;
             var material = PrimitiveRenderData.ObstacleMaterial;
@@ -44,58 +43,58 @@ namespace Game.Core.Systems
 
             for (int i = 0; i < ObstacleCount; i++)
             {
-                float size = rng.NextFloat(1.4f, 2.8f);
+                float size = rng.NextFloat(1.5f, 2.6f);
                 float half = size * 0.5f;
 
                 bool placed = false;
-                float3 position = default;
+                float2 position = default;
 
                 for (int attempt = 0; attempt < 40 && !placed; attempt++)
                 {
                     float x = rng.NextFloat(-limit + half + EdgeMargin, limit - half - EdgeMargin);
                     float z = rng.NextFloat(-limit + half + EdgeMargin, limit - half - EdgeMargin);
-                    position = new float3(x, half, z);
+                    position = new float2(x, z);
 
-                    // Keep the mower's spawn area clear.
-                    if (math.length(position.xz) < MinPlayerClearance + half)
+                    if (math.length(position) < MinPlayerClearance + half)
                         continue;
 
                     bool overlaps = false;
                     for (int k = 0; k < centers.Count; k++)
                     {
-                        float minDistance = half + radii[k] + 2f;
-                        if (math.distancesq(position.xz, centers[k].xz) < minDistance * minDistance)
+                        float minDistance = half + halfExtents[k] + MinGapBetweenObstacles;
+                        if (math.distancesq(position, centers[k]) < minDistance * minDistance)
                         {
                             overlaps = true;
                             break;
                         }
                     }
-                    if (overlaps)
-                        continue;
 
-                    placed = true;
+                    if (!overlaps)
+                        placed = true;
                 }
 
                 if (!placed)
                     continue;
 
                 centers.Add(position);
-                radii.Add(half);
+                halfExtents.Add(half);
 
                 var entity = em.CreateEntity();
+                var transform = LocalTransform.FromPositionRotationScale(
+                    new float3(position.x, half, position.y), quaternion.identity, size);
 
-                // Rendering: unit cube mesh scaled by the transform. Physics: collider built at the
-                // real size (Unity Physics ignores LocalTransform scale for collision geometry).
-                var transform = LocalTransform.FromPositionRotationScale(position, quaternion.identity, size);
                 em.AddComponentData(entity, transform);
                 em.AddComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
-                em.AddComponentData(entity, new GridObstacle { Radius = half });
+                em.AddComponentData(entity, new GridObstacle { HalfExtent = half });
                 em.AddSharedComponent(entity, new PhysicsWorldIndex(0));
 
+                // LocalTransform.Scale already enlarges the unit cube (same scale as the render
+                // mesh), and Unity Physics applies that scale to the collider geometry too. Keep the
+                // geometry at unit size so the physical box matches the visual cube and the grid.
                 var geometry = new BoxGeometry
                 {
                     Orientation = quaternion.identity,
-                    Size = new float3(size, size, size)
+                    Size = new float3(1f, 1f, 1f)
                 };
                 em.AddComponentData(entity, new PhysicsCollider { Value = BoxCollider.Create(geometry) });
 

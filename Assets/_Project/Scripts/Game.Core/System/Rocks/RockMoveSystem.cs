@@ -9,17 +9,12 @@ using Game.Core.Components;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Fixed/PrePhysics, after <see cref="FlowFieldSystem"/>. Converts each rock's flow-field cell
-    /// direction into a <see cref="PhysicsVelocity"/>.
-    /// <para>
-    /// The rock steers at the centre of the next cell instead of following the raw 8-way vector, so it
-    /// stays inside the free corridor and cannot drift into a box collider. If its own cell is blocked
-    /// (it grazed an obstacle corner) or has no flow, it retreats toward the nearest walkable cell that
-    /// does have a direction — never straight at the mower, which is what wedged rocks between two
-    /// obstacles. AGENTS.md §4.3.
-    /// </para>
+    /// FixedStep, before physics, after <see cref="FlowFieldSystem"/>. Converts each rock's flow
+    /// field direction into a <see cref="PhysicsVelocity"/> aimed at the centre of the next cell.
+    /// Steering cell-centre to cell-centre keeps the rock inside the free corridor.
     /// </summary>
-    [UpdateInGroup(typeof(PrePhysicsSystemGroup))]
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     [UpdateAfter(typeof(FlowFieldSystem))]
     public partial struct RockMoveSystem : ISystem
     {
@@ -37,7 +32,7 @@ namespace Game.Core.Systems
         public void OnUpdate(ref SystemState state)
         {
             var grid = SystemAPI.GetSingleton<ObstacleGridData>();
-            if (grid.HasFlow == 0)
+            if (grid.FlowValid == 0)
                 return;
 
             var playerPosition = SystemAPI.GetComponent<LocalTransform>(
@@ -45,14 +40,12 @@ namespace Game.Core.Systems
 
             var job = new RockMoveJob
             {
-                Blocked = grid.Blocked.AsReadOnly(),
                 Flow = grid.Flow.AsReadOnly(),
                 Size = grid.Size,
                 Origin = grid.Origin,
                 CellSize = grid.CellSize,
                 PlayerPosition = playerPosition,
-                StopDistance = StopDistance,
-                Time = SystemAPI.Time.DeltaTime
+                StopDistance = StopDistance
             };
 
             state.Dependency = job.Schedule(state.Dependency);
@@ -62,125 +55,53 @@ namespace Game.Core.Systems
         public partial struct RockMoveJob : IJobEntity
         {
             const byte NoDirection = 255;
-            const int MaxEscapeRadius = 6;
 
-            /// <summary>Physics velocity below this (m/s) while far from the mower counts as "wedged".</summary>
-            const float StuckVelocityThreshold = 0.5f;
-
-            /// <summary>Magnitude of the tangential push applied to a wedged rock (m/s).</summary>
-            const float StuckNudgeStrength = 1.2f;
-
-            /// <summary>How often (seconds) the nudge direction flips, so a wedged rock tries both sides.</summary>
-            const float NudgeFlipInterval = 0.5f;
-
-            public NativeArray<byte>.ReadOnly Blocked;
             public NativeArray<byte>.ReadOnly Flow;
             public int2 Size;
             public float2 Origin;
             public float CellSize;
             public float3 PlayerPosition;
             public float StopDistance;
-            public float Time;
 
             void Execute(in Rock rock, in LocalTransform transform, ref PhysicsVelocity velocity)
             {
-                if (math.distance(transform.Position.xz, PlayerPosition.xz) < StopDistance)
+                float2 position = transform.Position.xz;
+
+                if (math.distance(position, PlayerPosition.xz) < StopDistance)
                 {
                     velocity.Linear = float3.zero;
                     velocity.Angular = float3.zero;
                     return;
                 }
 
-                float2 position = transform.Position.xz;
                 int2 cell = ToCell(position);
+                byte code = Flow[cell.y * Size.x + cell.x];
 
                 float2 target;
-                if (IsFree(cell) && FlowAt(cell) != NoDirection)
+                if (code != NoDirection)
                 {
-                    // Own cell is walkable: aim at the centre of the neighbour the flow points to.
-                    target = CellCenter(cell) + Decode(FlowAt(cell)) * CellSize;
-                }
-                else if (TryFindEscapeTarget(cell, out target))
-                {
-                    // Blocked / dead end: back out toward the closest walkable cell with a direction.
+                    target = CellCenter(cell) + Direction(code) * CellSize;
                 }
                 else
                 {
-                    // Nothing walkable nearby (should not happen): fall back to a straight push.
-                    target = PlayerPosition.xz;
+                    // Rock got pushed into a blocked / unreachable cell (e.g. by another rock).
+                    // Head for the nearest free cell that has a valid flow direction instead of
+                    // pushing straight into the obstacle wall.
+                    if (!TryFindNearestFlowCell(cell, out int2 freeCell))
+                    {
+                        velocity.Linear = float3.zero;
+                        velocity.Angular = float3.zero;
+                        return;
+                    }
+
+                    target = CellCenter(freeCell);
                 }
 
                 float2 delta = target - position;
                 float2 heading = math.lengthsq(delta) > 1e-6f ? math.normalize(delta) : float2.zero;
-                float2 desired = heading * rock.Speed;
 
-                // Anti-wedging: velocity.Linear is what the body actually had after the last physics
-                // step. If it is nearly zero while the rock is far from the mower, contact forces
-                // (normally friction in a narrow gap between two obstacles) are pinning it. Add a
-                // small tangential push so the rock slides out of the wedge; the sign is deterministic
-                // per rock and flips periodically so it tries both sides.
-                if (math.length(velocity.Linear.xz) < StuckVelocityThreshold &&
-                    math.length(heading) > 0.5f)
-                {
-                    float2 tangential = new float2(-heading.y, heading.x);
-                    desired += tangential * NudgeSign(rock, Time) * StuckNudgeStrength;
-                }
-
-                velocity.Linear = new float3(desired.x, 0f, desired.y);
+                velocity.Linear = new float3(heading.x, 0f, heading.y) * rock.Speed;
                 velocity.Angular = float3.zero;
-            }
-
-            static float NudgeSign(in Rock rock, float time)
-            {
-                // Deterministic per rock (hash of spawn position and speed); flips over time.
-                uint h = math.hash(new uint3(
-                    (uint)math.floor(rock.SpawnPosition.x * 41f),
-                    (uint)math.floor(rock.SpawnPosition.z * 43f),
-                    (uint)math.floor(rock.Speed * 100f)));
-                bool baseDirection = ((h >> 7) & 1u) == 0u;
-                uint ticks = (uint)math.floor(time / NudgeFlipInterval);
-                if ((ticks & 1u) != 0u)
-                    baseDirection = !baseDirection;
-                return baseDirection ? -1f : 1f;
-            }
-
-            bool TryFindEscapeTarget(int2 cell, out float2 target)
-            {
-                int bestScore = int.MaxValue;
-                int2 bestCell = cell;
-                bool found = false;
-
-                for (int radius = 1; radius <= MaxEscapeRadius; radius++)
-                {
-                    for (int z = cell.y - radius; z <= cell.y + radius; z++)
-                    for (int x = cell.x - radius; x <= cell.x + radius; x++)
-                    {
-                        if (x < 0 || z < 0 || x >= Size.x || z >= Size.y)
-                            continue;
-                        if (math.max(math.abs(x - cell.x), math.abs(z - cell.y)) != radius)
-                            continue;
-
-                        int2 candidate = new int2(x, z);
-                        if (!IsFree(candidate) || FlowAt(candidate) == NoDirection)
-                            continue;
-
-                        int2 delta = candidate - cell;
-                        int score = delta.x * delta.x + delta.y * delta.y;
-                        if (score < bestScore)
-                        {
-                            bestScore = score;
-                            bestCell = candidate;
-                            found = true;
-                        }
-                    }
-
-                    // Nearest ring wins; don't look further if this ring produced a candidate.
-                    if (found)
-                        break;
-                }
-
-                target = CellCenter(bestCell);
-                return found;
             }
 
             int2 ToCell(float2 position)
@@ -191,17 +112,49 @@ namespace Game.Core.Systems
 
             float2 CellCenter(int2 cell) => Origin + ((float2)cell + 0.5f) * CellSize;
 
-            bool IsFree(int2 cell) => Blocked[cell.y * Size.x + cell.x] == 0;
-
-            byte FlowAt(int2 cell) => Flow[cell.y * Size.x + cell.x];
-
-            static float2 Decode(byte direction)
+            bool TryFindNearestFlowCell(int2 center, out int2 result)
             {
-                float dx = (direction % 3) - 1;
-                float dz = (direction / 3) - 1;
-                float2 value = new float2(dx, dz);
-                float length = math.length(value);
-                return length > 1e-4f ? value / length : float2.zero;
+                result = center;
+                float bestDistanceSq = float.MaxValue;
+                bool found = false;
+
+                const int Radius = 4;
+                for (int dz = -Radius; dz <= Radius; dz++)
+                for (int dx = -Radius; dx <= Radius; dx++)
+                {
+                    int2 c = center + new int2(dx, dz);
+                    if (c.x < 0 || c.y < 0 || c.x >= Size.x || c.y >= Size.y)
+                        continue;
+
+                    if (Flow[c.y * Size.x + c.x] == NoDirection)
+                        continue;
+
+                    float distanceSq = (float)(dx * dx + dz * dz);
+                    if (distanceSq >= bestDistanceSq)
+                        continue;
+
+                    bestDistanceSq = distanceSq;
+                    result = c;
+                    found = true;
+                }
+
+                return found;
+            }
+
+            static float2 Direction(byte code)
+            {
+                switch (code)
+                {
+                    case 0: return new float2(1f, 0f);
+                    case 1: return new float2(-1f, 0f);
+                    case 2: return new float2(0f, 1f);
+                    case 3: return new float2(0f, -1f);
+                    case 4: return new float2(1f, 1f);
+                    case 5: return new float2(1f, -1f);
+                    case 6: return new float2(-1f, 1f);
+                    case 7: return new float2(-1f, -1f);
+                    default: return float2.zero;
+                }
             }
         }
     }

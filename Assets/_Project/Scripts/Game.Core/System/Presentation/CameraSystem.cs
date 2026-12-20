@@ -8,7 +8,7 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Presentation. Reads the mower's LocalTransform, writes CameraRigState (position above + zoom).
-    /// The camera itself is applied by the CameraRig MonoBehaviour. AGENTS.md §4.8.
+    /// The camera itself is applied by the CameraRig MonoBehaviour.
     /// </summary>
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     public partial struct CameraSystem : ISystem

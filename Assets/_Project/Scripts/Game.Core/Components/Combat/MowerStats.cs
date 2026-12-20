@@ -4,7 +4,7 @@ namespace Game.Core.Components
 {
     /// <summary>
     /// Derived-state: base tuning ⊕ meta-upgrades ⊕ active-upgrades, rebuilt by StatsRecomputeSystem.
-    /// MVP slice uses <see cref="MoveSpeed"/>; remaining fields are reserved for the target architecture (AGENTS.md §3.5).
+    /// MVP slice uses <see cref="MoveSpeed"/> and dash fields; remaining fields are reserved for future upgrades.
     /// </summary>
     public struct MowerStats : IComponentData
     {

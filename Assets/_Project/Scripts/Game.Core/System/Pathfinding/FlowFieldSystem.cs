@@ -1,4 +1,5 @@
 using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
@@ -7,16 +8,25 @@ using Game.Core.Components;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Fixed/PrePhysics. Recomputes the shared flow field (one 8-neighbour BFS from the player cell)
-    /// only when the mower moves to a new grid cell. All rocks then follow the same direction table,
-    /// which is why a flow field beats per-agent A* for this game (one target, many agents, static
-    /// obstacles). AGENTS.md §4.3 / §9.2.
+    /// FixedStep, before physics. Recomputes the shared flow field (one 8-neighbour Dijkstra
+    /// search from the player cell) only when the mower moves to a new grid cell. Straight steps
+    /// cost 10, diagonal steps cost 14 (≈√2 × 10), so paths use diagonals where that is shorter
+    /// and never cut through obstacle corners. All rocks read the same direction table, so one
+    /// search serves every agent.
     /// </summary>
-    [UpdateInGroup(typeof(PrePhysicsSystemGroup))]
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     [UpdateAfter(typeof(PlayerControlSystem))]
     public partial struct FlowFieldSystem : ISystem
     {
         const byte NoDirection = 255;
+        const int StraightCost = 10;
+        const int DiagonalCost = 14;
+
+        // Direction codes: 0=+X, 1=-X, 2=+Z, 3=-Z, 4=+X+Z, 5=+X-Z, 6=-X+Z, 7=-X-Z.
+        NativeArray<int> m_Distance;
+        NativeArray<int> m_Heap;
+        NativeArray<int> m_HeapPos;
 
         public void OnCreate(ref SystemState state)
         {
@@ -39,119 +49,260 @@ namespace Game.Core.Systems
             var playerCell = new int2(
                 (int)math.floor((playerPosition.x - origin.x) / cell),
                 (int)math.floor((playerPosition.z - origin.y) / cell));
-            playerCell.x = math.clamp(playerCell.x, 0, size.x - 1);
-            playerCell.y = math.clamp(playerCell.y, 0, size.y - 1);
+            playerCell = math.clamp(playerCell, int2.zero, size - 1);
 
-            if (grid.ValueRO.HasFlow != 0 && math.all(grid.ValueRO.ComputedPlayerCell == playerCell))
+            if (grid.ValueRO.FlowValid != 0 && math.all(grid.ValueRO.PlayerCell == playerCell))
                 return;
 
             var blocked = grid.ValueRO.Blocked;
-            var flow = grid.ValueRW.Flow;
-            var distance = grid.ValueRW.Dist;
-            var queue = grid.ValueRW.Queue;
-
+            var flow = grid.ValueRO.Flow;
             int count = size.x * size.y;
+
+            if (!m_Distance.IsCreated || m_Distance.Length != count)
+            {
+                if (m_Distance.IsCreated) m_Distance.Dispose();
+                if (m_Heap.IsCreated) m_Heap.Dispose();
+                if (m_HeapPos.IsCreated) m_HeapPos.Dispose();
+                m_Distance = new NativeArray<int>(count, Allocator.Persistent);
+                m_Heap = new NativeArray<int>(count, Allocator.Persistent);
+                m_HeapPos = new NativeArray<int>(count, Allocator.Persistent);
+            }
+
             for (int i = 0; i < count; i++)
             {
-                distance[i] = ushort.MaxValue;
+                m_Distance[i] = int.MaxValue;
                 flow[i] = NoDirection;
+                m_HeapPos[i] = -1;
             }
 
             int playerIndex = playerCell.y * size.x + playerCell.x;
-            int head = 0;
-            int tail = 0;
+            int heapCount = 0;
 
-            distance[playerIndex] = 0;
-            queue[tail++] = playerIndex;
+            m_Distance[playerIndex] = 0;
+            HeapPush(playerIndex, ref heapCount);
 
-            // BFS over walkable cells (8-neighbour, uniform cost). Diagonal steps are only allowed
-            // when both orthogonal cells beside them are free — otherwise the path would squeeze
-            // through the shared corner of two obstacles and the rock would clip them in physics.
-            while (head < tail)
+            // Dijkstra from the player cell. The start cell is always explored even if its
+            // centre is blocked: the player's body may sit near an inflated cell centre.
+            while (heapCount > 0)
             {
-                int index = queue[head++];
+                int index = HeapPop(ref heapCount);
                 int cx = index % size.x;
                 int cz = index / size.x;
-                int nextDistance = distance[index] + 1;
+                int baseDistance = m_Distance[index];
 
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    if (dx == 0 && dz == 0)
-                        continue;
+                // 4 straight neighbours.
+                TryRelax(cx + 1, cz, baseDistance + StraightCost, size, blocked, ref heapCount);
+                TryRelax(cx - 1, cz, baseDistance + StraightCost, size, blocked, ref heapCount);
+                TryRelax(cx, cz + 1, baseDistance + StraightCost, size, blocked, ref heapCount);
+                TryRelax(cx, cz - 1, baseDistance + StraightCost, size, blocked, ref heapCount);
 
-                    int nx = cx + dx;
-                    int nz = cz + dz;
-                    if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
-                        continue;
-
-                    int neighbour = nz * size.x + nx;
-                    if (blocked[neighbour] != 0)
-                        continue;
-                    if (dx != 0 && dz != 0)
-                    {
-                        if (blocked[cz * size.x + nx] != 0 || blocked[nz * size.x + cx] != 0)
-                            continue;
-                    }
-                    if (distance[neighbour] <= nextDistance)
-                        continue;
-
-                    distance[neighbour] = (ushort)nextDistance;
-                    queue[tail++] = neighbour;
-                }
+                // 4 diagonal neighbours. A diagonal step is only allowed when both orthogonal
+                // cells touching the corner are free, so the rock does not clip an obstacle.
+                int diagonalDistance = baseDistance + DiagonalCost;
+                TryRelaxDiagonal(cx, cz, 1, 1, diagonalDistance, size, blocked, ref heapCount);
+                TryRelaxDiagonal(cx, cz, 1, -1, diagonalDistance, size, blocked, ref heapCount);
+                TryRelaxDiagonal(cx, cz, -1, 1, diagonalDistance, size, blocked, ref heapCount);
+                TryRelaxDiagonal(cx, cz, -1, -1, diagonalDistance, size, blocked, ref heapCount);
             }
 
-            // Each walkable cell points at its cheapest neighbour (i.e. toward the player).
-            // Code = (dz + 1) * 3 + (dx + 1) ∈ [0,8]; 255 = none.
+            // Each walkable cell points at the neighbour that gives its shortest path to the
+            // player (neighbour distance + step cost == cell distance).
             for (int z = 0; z < size.y; z++)
             for (int x = 0; x < size.x; x++)
             {
                 int index = z * size.x + x;
-                if (blocked[index] != 0)
+                if (blocked[index] != 0 || index == playerIndex)
                     continue;
 
-                int best = distance[index];
-                if (best == ushort.MaxValue || index == playerIndex)
+                int cellDistance = m_Distance[index];
+                if (cellDistance == int.MaxValue)
                     continue;
 
-                int bestDx = 0;
-                int bestDz = 0;
+                int bestTotal = int.MaxValue;
+                byte direction = NoDirection;
 
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
+                for (byte code = 0; code < 8; code++)
                 {
-                    if (dx == 0 && dz == 0)
+                    int2 offset = DirectionOffset(code);
+                    int nx = x + offset.x;
+                    int nz = z + offset.y;
+
+                    if (!IsFree(nx, nz, size, blocked, playerIndex))
                         continue;
 
-                    int nx = x + dx;
-                    int nz = z + dz;
-                    if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
+                    if (code >= 4 &&
+                        (!IsFree(nx, z, size, blocked, playerIndex) ||
+                         !IsFree(x, nz, size, blocked, playerIndex)))
                         continue;
 
                     int neighbour = nz * size.x + nx;
-                    if (blocked[neighbour] != 0)
+                    int neighbourDistance = m_Distance[neighbour];
+                    if (neighbourDistance == int.MaxValue)
                         continue;
-                    if (dx != 0 && dz != 0)
-                    {
-                        // Keep the chosen step consistent with the BFS: no diagonal corner cuts.
-                        if (blocked[z * size.x + nx] != 0 || blocked[nz * size.x + x] != 0)
-                            continue;
-                    }
 
-                    if (distance[neighbour] < best)
+                    int total = neighbourDistance + (code < 4 ? StraightCost : DiagonalCost);
+                    if (total < bestTotal)
                     {
-                        best = distance[neighbour];
-                        bestDx = dx;
-                        bestDz = dz;
+                        bestTotal = total;
+                        direction = code;
                     }
                 }
 
-                if (bestDx != 0 || bestDz != 0)
-                    flow[index] = (byte)((bestDz + 1) * 3 + (bestDx + 1));
+                if (bestTotal == cellDistance)
+                    flow[index] = direction;
             }
 
-            grid.ValueRW.ComputedPlayerCell = playerCell;
-            grid.ValueRW.HasFlow = 1;
+            grid.ValueRW.PlayerCell = playerCell;
+            grid.ValueRW.FlowValid = 1;
+        }
+
+        void TryRelax(
+            int nx, int nz, int newDistance,
+            int2 size, NativeArray<byte> blocked, ref int heapCount)
+        {
+            if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
+                return;
+
+            int neighbour = nz * size.x + nx;
+            if (blocked[neighbour] != 0)
+                return;
+
+            if (newDistance >= m_Distance[neighbour])
+                return;
+
+            m_Distance[neighbour] = newDistance;
+            HeapPush(neighbour, ref heapCount);
+        }
+
+        void TryRelaxDiagonal(
+            int x, int z, int dx, int dz, int newDistance,
+            int2 size, NativeArray<byte> blocked, ref int heapCount)
+        {
+            int nx = x + dx;
+            int nz = z + dz;
+            if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
+                return;
+
+            int neighbour = nz * size.x + nx;
+            if (blocked[neighbour] != 0)
+                return;
+
+            // No corner cutting: both side cells around the shared corner must be free.
+            if (!IsCellFree(x + dx, z, size, blocked) ||
+                !IsCellFree(x, z + dz, size, blocked))
+                return;
+
+            if (newDistance >= m_Distance[neighbour])
+                return;
+
+            m_Distance[neighbour] = newDistance;
+            HeapPush(neighbour, ref heapCount);
+        }
+
+        static bool IsCellFree(int x, int z, int2 size, NativeArray<byte> blocked)
+        {
+            if (x < 0 || z < 0 || x >= size.x || z >= size.y)
+                return false;
+            return blocked[z * size.x + x] == 0;
+        }
+
+        static bool IsFree(int x, int z, int2 size, NativeArray<byte> blocked, int playerIndex)
+        {
+            if (x < 0 || z < 0 || x >= size.x || z >= size.y)
+                return false;
+            int index = z * size.x + x;
+            return index == playerIndex || blocked[index] == 0;
+        }
+
+        static int2 DirectionOffset(byte code)
+        {
+            switch (code)
+            {
+                case 0: return new int2(1, 0);
+                case 1: return new int2(-1, 0);
+                case 2: return new int2(0, 1);
+                case 3: return new int2(0, -1);
+                case 4: return new int2(1, 1);
+                case 5: return new int2(1, -1);
+                case 6: return new int2(-1, 1);
+                case 7: return new int2(-1, -1);
+                default: return int2.zero;
+            }
+        }
+
+        // Indexed binary min-heap keyed by m_Distance. m_HeapPos[cell] == -1 means the cell is
+        // not currently in the heap; m_HeapPos[cell] == its position otherwise.
+        void HeapPush(int cell, ref int heapCount)
+        {
+            int pos = m_HeapPos[cell];
+            if (pos < 0)
+            {
+                pos = heapCount;
+                heapCount++;
+            }
+
+            int cellDistance = m_Distance[cell];
+            while (pos > 0)
+            {
+                int parent = (pos - 1) >> 1;
+                int parentCell = m_Heap[parent];
+                if (m_Distance[parentCell] <= cellDistance)
+                    break;
+
+                m_Heap[pos] = parentCell;
+                m_HeapPos[parentCell] = pos;
+                pos = parent;
+            }
+
+            m_Heap[pos] = cell;
+            m_HeapPos[cell] = pos;
+        }
+
+        int HeapPop(ref int heapCount)
+        {
+            int minCell = m_Heap[0];
+            m_HeapPos[minCell] = -1;
+
+            heapCount--;
+            if (heapCount == 0)
+                return minCell;
+
+            int movedCell = m_Heap[heapCount];
+            int movedDistance = m_Distance[movedCell];
+
+            int pos = 0;
+            while (true)
+            {
+                int left = pos * 2 + 1;
+                if (left >= heapCount)
+                    break;
+
+                int right = left + 1;
+                int child = left;
+                if (right < heapCount &&
+                    m_Distance[m_Heap[right]] < m_Distance[m_Heap[left]])
+                {
+                    child = right;
+                }
+
+                if (m_Distance[m_Heap[child]] >= movedDistance)
+                    break;
+
+                m_Heap[pos] = m_Heap[child];
+                m_HeapPos[m_Heap[pos]] = pos;
+                pos = child;
+            }
+
+            m_Heap[pos] = movedCell;
+            m_HeapPos[movedCell] = pos;
+            return minCell;
+        }
+
+        public void OnDestroy(ref SystemState state)
+        {
+            if (m_Distance.IsCreated) m_Distance.Dispose();
+            if (m_Heap.IsCreated) m_Heap.Dispose();
+            if (m_HeapPos.IsCreated) m_HeapPos.Dispose();
         }
     }
 }

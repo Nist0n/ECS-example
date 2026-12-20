@@ -8,9 +8,9 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Init, once, after <see cref="ObstacleSpawnSystem"/>. Builds the static pathfinding grid
-    /// (<see cref="ObstacleGridData"/>) covering the whole field: marks obstacle cells inflated by
-    /// the rock radius and the field border as blocked. The BFS flow itself is computed later by
-    /// <c>FlowFieldSystem</c> whenever the player changes cell. AGENTS.md §4.1 / §6.5.
+    /// covering the whole field: marks obstacle cells inflated by the rock radius and the field
+    /// border as blocked. The flow itself is computed later by <c>FlowFieldSystem</c> whenever the
+    /// player changes cell.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     [UpdateAfter(typeof(ObstacleSpawnSystem))]
@@ -18,8 +18,6 @@ namespace Game.Core.Systems
     {
         NativeArray<byte> m_Blocked;
         NativeArray<byte> m_Flow;
-        NativeArray<ushort> m_Dist;
-        NativeArray<int> m_Queue;
         bool m_Built;
 
         public void OnUpdate(ref SystemState state)
@@ -36,8 +34,6 @@ namespace Game.Core.Systems
 
             m_Blocked = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
             m_Flow = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
-            m_Dist = new NativeArray<ushort>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
-            m_Queue = new NativeArray<int>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
 
             // Field border is impassable so the flow field never routes rocks off the ground.
             for (int z = 0; z < size.y; z++)
@@ -47,7 +43,7 @@ namespace Game.Core.Systems
                     m_Blocked[z * size.x + x] = 1;
             }
 
-            // Block every cell whose centre lies within (obstacle radius + rock radius) of an obstacle.
+            // Block every cell whose centre is inside an obstacle box inflated by the rock radius.
             var query = state.EntityManager.CreateEntityQuery(
                 ComponentType.ReadOnly<GridObstacle>(),
                 ComponentType.ReadOnly<LocalTransform>());
@@ -56,28 +52,17 @@ namespace Game.Core.Systems
             using var obstacles = query.ToComponentDataArray<GridObstacle>(Allocator.Temp);
             query.Dispose();
 
-            // Match the physical box colliders exactly: the rock is a circle of FieldSettings.RockRadius,
-            // so the real keep-out shape is the box grown by that radius with rounded corners (Minkowski
-            // sum). Treating it as a square over-blocks and can close a corridor that the rock can
-            // physically drive through, which is what made rocks jam between two obstacles.
-            // The margin is small (0.05 m): a gap only slightly wider than the rock must still be
-            // routed through rather than always sent around, and the rock's low-friction material
-            // plus the tangential nudge in RockMoveSystem keep it moving once it is inside the gap.
-            const float GapMargin = 0.05f;
-            float clearance = FieldSettings.RockRadius + GapMargin;
-            float clearanceSq = clearance * clearance;
+            float clearance = FieldSettings.RockRadius;
 
             for (int i = 0; i < transforms.Length; i++)
             {
                 float3 center = transforms[i].Position;
-                float half = obstacles[i].Radius;
-                float2 centerXZ = center.xz;
-                float expand = half + clearance;
+                float half = obstacles[i].HalfExtent + clearance;
 
-                int minX = (int)math.floor((center.x - expand - origin.x) / cell);
-                int maxX = (int)math.ceil((center.x + expand - origin.x) / cell);
-                int minZ = (int)math.floor((center.z - expand - origin.y) / cell);
-                int maxZ = (int)math.ceil((center.z + expand - origin.y) / cell);
+                int minX = (int)math.floor((center.x - half - origin.x) / cell);
+                int maxX = (int)math.floor((center.x + half - origin.x) / cell);
+                int minZ = (int)math.floor((center.z - half - origin.y) / cell);
+                int maxZ = (int)math.floor((center.z + half - origin.y) / cell);
 
                 minX = math.max(0, minX);
                 minZ = math.max(0, minZ);
@@ -88,13 +73,11 @@ namespace Game.Core.Systems
                 for (int x = minX; x <= maxX; x++)
                 {
                     var cellCenter = origin + (new float2(x, z) + 0.5f) * cell;
-
-                    // Distance from the cell centre to the box: clamp into the box, measure the rest.
-                    float2 offset = math.abs(cellCenter - centerXZ) - new float2(half, half);
-                    offset = math.max(offset, float2.zero);
-
-                    if (math.lengthsq(offset) <= clearanceSq)
+                    if (math.abs(cellCenter.x - center.x) <= half &&
+                        math.abs(cellCenter.y - center.z) <= half)
+                    {
                         m_Blocked[z * size.x + x] = 1;
+                    }
                 }
             }
 
@@ -109,10 +92,8 @@ namespace Game.Core.Systems
                 Origin = origin,
                 Blocked = m_Blocked,
                 Flow = m_Flow,
-                Dist = m_Dist,
-                Queue = m_Queue,
-                ComputedPlayerCell = new int2(-9999, -9999),
-                HasFlow = 0
+                PlayerCell = new int2(-9999, -9999),
+                FlowValid = 0
             });
         }
 
@@ -120,8 +101,6 @@ namespace Game.Core.Systems
         {
             if (m_Blocked.IsCreated) m_Blocked.Dispose();
             if (m_Flow.IsCreated) m_Flow.Dispose();
-            if (m_Dist.IsCreated) m_Dist.Dispose();
-            if (m_Queue.IsCreated) m_Queue.Dispose();
         }
     }
 }

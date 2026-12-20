@@ -8,12 +8,12 @@ using Game.Core.Components;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Gameplay (VariableRate, managed). Spawns placeholder sphere rocks over time on a ring
-    /// around the mower that is guaranteed to be outside the camera rectangle, pulling positions
-    /// from <see cref="RunState.Rng"/> for determinism. Rocks are capped so a run stays readable.
-    /// AGENTS.md §4.5 (WaveDirector analog) / §9.1 п.8.
+    /// FixedStep, before physics. Spawns placeholder sphere rocks over time on a ring around the
+    /// mower that is outside the camera rectangle. Positions come from the run RNG for determinism.
+    /// The rock count is capped so a run stays readable.
     /// </summary>
-    [UpdateInGroup(typeof(GameplaySystemGroup))]
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     public partial struct RockSpawnSystem : ISystem
     {
         const float FirstSpawnDelay = 1.5f;
@@ -37,8 +37,7 @@ namespace Game.Core.Systems
         public void OnUpdate(ref SystemState state)
         {
             var runState = SystemAPI.GetSingletonRW<RunState>();
-            float dt = SystemAPI.Time.DeltaTime;
-            runState.ValueRW.RunTime += dt;
+            runState.ValueRW.RunTime += SystemAPI.Time.DeltaTime;
 
             if (runState.ValueRO.Phase != RunPhase.Playing)
                 return;
@@ -46,7 +45,7 @@ namespace Game.Core.Systems
             if (m_RockQuery.CalculateEntityCount() >= MaxRocks)
                 return;
 
-            m_Timer -= dt;
+            m_Timer -= SystemAPI.Time.DeltaTime;
             if (m_Timer > 0f)
                 return;
             m_Timer = SpawnInterval;
@@ -68,7 +67,7 @@ namespace Game.Core.Systems
             float2 spawnPosition = default;
             float speed = 0f;
 
-            for (int attempt = 0; attempt < 32 && !found; attempt++)
+            for (int attempt = 0; attempt < 64 && !found; attempt++)
             {
                 float angle = rng.NextFloat(0f, math.PI * 2f);
                 float distance = minDistance + rng.NextFloat(0f, 9f);
@@ -82,10 +81,7 @@ namespace Game.Core.Systems
                 if (math.abs(relative.x) < halfWidth + 1f && math.abs(relative.y) < halfHeight + 1f)
                     continue;
 
-                // Snap to a cell centre so the "cell is free" test below is exactly the rock's
-                // clearance guarantee (blocked cells are centres within rock radius + margin of a box).
                 candidate = SnapToCellCenter(grid, candidate);
-
                 if (IsBlocked(grid, candidate))
                     continue;
 
@@ -132,7 +128,8 @@ namespace Game.Core.Systems
 
             var entity = entityManager.CreateEntity();
 
-            var transform = LocalTransform.FromPosition(new float3(position.x, FieldSettings.RockRadius, position.y));
+            var transform = LocalTransform.FromPosition(
+                new float3(position.x, FieldSettings.RockRadius, position.y));
             entityManager.AddComponentData(entity, transform);
             entityManager.AddComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
             entityManager.AddComponentData(entity, new Rock
@@ -148,8 +145,6 @@ namespace Game.Core.Systems
                 PhysicsMass.CreateDynamic(MassProperties.CreateSphere(FieldSettings.RockRadius), 1f));
             entityManager.AddComponentData(entity, new PhysicsGravityFactor { Value = 0f });
 
-            // Low friction so a rock sliding between two obstacles keeps its tangential velocity
-            // instead of being braked to a stop by opposing wall contact forces (wedging).
             var rockMaterial = new Material
             {
                 Friction = 0.1f,

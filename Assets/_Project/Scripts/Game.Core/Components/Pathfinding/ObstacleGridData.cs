@@ -5,10 +5,9 @@ using Unity.Mathematics;
 namespace Game.Core.Components
 {
     /// <summary>
-    /// Singleton. Owns the static pathfinding grid built once after obstacles are scattered.
+    /// Singleton. Owns the static pathfinding grid built once after obstacles are spawned.
     /// The flow field is recomputed only when the player's cell changes, then sampled by every
     /// rock in <c>RockMoveSystem</c> — one shared BFS for all agents instead of per-agent A*.
-    /// AGENTS.md §3.4 / §6.2.
     /// </summary>
     public struct ObstacleGridData : IComponentData
     {
@@ -25,21 +24,16 @@ namespace Game.Core.Components
         public NativeArray<byte> Blocked;
 
         /// <summary>
-        /// Direction toward the player, encoded as (dx,dy) in −1..1: code = (dy + 1) * 3 + (dx + 1).
-        /// 255 = no direction (blocked / unreachable / player cell). Index = z * Size.x + x.
+        /// Direction toward the player: 0 = +X, 1 = -X, 2 = +Z, 3 = -Z,
+        /// 4 = +X+Z, 5 = +X-Z, 6 = -X+Z, 7 = -X-Z, 255 = none.
+        /// Index = z * Size.x + x.
         /// </summary>
         public NativeArray<byte> Flow;
 
-        /// <summary>BFS scratch distance (cells). Owned by <c>FlowFieldSystem</c>; reset every recompute.</summary>
-        public NativeArray<ushort> Dist;
-
-        /// <summary>BFS scratch FIFO queue. Owned by <c>FlowFieldSystem</c>.</summary>
-        public NativeArray<int> Queue;
-
         /// <summary>Player cell the current flow was computed for.</summary>
-        public int2 ComputedPlayerCell;
+        public int2 PlayerCell;
 
         /// <summary>0 = flow not computed yet for this grid.</summary>
-        public byte HasFlow;
+        public byte FlowValid;
     }
 }
