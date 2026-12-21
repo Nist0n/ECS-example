@@ -9,7 +9,11 @@
         "Unity.Physics",
         "Unity.Transforms",
         "Unity.Entities.Graphics",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Latios.Core",
+        "Latios.Transforms",
+        "Latios.Kinemation",
+        "Latios.Mecanim"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -1,0 +1,23 @@
+{
+    "name": "LatiosBootstrap",
+    "rootNamespace": "",
+    "references": [
+        "Latios.Core",
+        "Latios.Transforms",
+        "Latios.Kinemation",
+        "Latios.Mecanim",
+        "Unity.Entities",
+        "Unity.Collections",
+        "Unity.Mathematics",
+        "Unity.Transforms"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "overrideReferences": false,
+    "enabled": true
+}

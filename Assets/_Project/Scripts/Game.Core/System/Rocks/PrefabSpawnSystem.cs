@@ -1,27 +1,27 @@
+using Game.Core.Components;
+using Unity.Burst;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
-using Unity.Rendering;
 using Unity.Transforms;
-using Game.Core.Components;
 
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// FixedStep, before physics. Spawns placeholder sphere rocks over time on a ring around the
-    /// mower that is outside the camera rectangle. Positions come from the run RNG for determinism.
-    /// The rock count is capped so a run stays readable.
+    /// FixedStep, before physics. Spawns the configured prefab over time on a ring around the
+    /// mower that is outside the camera rectangle. Positions come from the run RNG for
+    /// determinism. Spawned instances receive the movement/physics components needed by
+    /// <see cref="RockMoveSystem"/>; missing ones are added automatically.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
-    public partial struct RockSpawnSystem : ISystem
+    public partial struct PrefabSpawnSystem : ISystem
     {
         const float FirstSpawnDelay = 1.5f;
         const float SpawnInterval = 1.4f;
-        const int MaxRocks = 30;
         const float SpawnMargin = 3f;
 
-        EntityQuery m_RockQuery;
+        EntityQuery m_SpawnedQuery;
         float m_Timer;
 
         public void OnCreate(ref SystemState state)
@@ -29,8 +29,9 @@ namespace Game.Core.Systems
             state.RequireForUpdate<RunState>();
             state.RequireForUpdate<PlayerTag>();
             state.RequireForUpdate<ObstacleGridData>();
+            state.RequireForUpdate<PrefabSpawner>();
 
-            m_RockQuery = state.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<Rock>());
+            m_SpawnedQuery = state.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<Rock>());
             m_Timer = FirstSpawnDelay;
         }
 
@@ -42,7 +43,11 @@ namespace Game.Core.Systems
             if (runState.ValueRO.Phase != RunPhase.Playing)
                 return;
 
-            if (m_RockQuery.CalculateEntityCount() >= MaxRocks)
+            var spawner = SystemAPI.GetSingleton<PrefabSpawner>();
+            if (spawner.Prefab == Entity.Null)
+                return;
+
+            if (m_SpawnedQuery.CalculateEntityCount() >= spawner.MaxAlive)
                 return;
 
             m_Timer -= SystemAPI.Time.DeltaTime;
@@ -86,7 +91,7 @@ namespace Game.Core.Systems
                     continue;
 
                 spawnPosition = candidate;
-                speed = rng.NextFloat(2.6f, 4.2f);
+                speed = rng.NextFloat(spawner.MinSpeed, spawner.MaxSpeed);
                 found = true;
             }
 
@@ -95,7 +100,7 @@ namespace Game.Core.Systems
             if (!found)
                 return;
 
-            SpawnRock(state.EntityManager, spawnPosition, speed);
+            SpawnPrefab(state.EntityManager, spawner, spawnPosition, speed);
         }
 
         static float2 SnapToCellCenter(in ObstacleGridData grid, float2 position)
@@ -119,47 +124,60 @@ namespace Game.Core.Systems
             return grid.Blocked[z * grid.Size.x + x] != 0;
         }
 
-        static void SpawnRock(EntityManager entityManager, float2 position, float speed)
+        static void SpawnPrefab(EntityManager entityManager, in PrefabSpawner spawner, float2 position, float speed)
         {
-            var mesh = PrimitiveRenderData.SphereMesh;
-            var material = PrimitiveRenderData.RockMaterial;
-            var renderMeshArray = PrimitiveRenderData.CreateRenderMeshArray(mesh, material);
-            var description = PrimitiveRenderData.CreateStaticDescription();
+            var entity = entityManager.Instantiate(spawner.Prefab);
 
-            var entity = entityManager.CreateEntity();
+            // Keep the prefab's rotation/scale, only override its XZ/Y position.
+            var transform = entityManager.GetComponentData<LocalTransform>(entity);
+            transform.Position = new float3(position.x, spawner.SpawnHeight, position.y);
+            entityManager.SetComponentData(entity, transform);
 
-            var transform = LocalTransform.FromPosition(
-                new float3(position.x, FieldSettings.RockRadius, position.y));
-            entityManager.AddComponentData(entity, transform);
-            entityManager.AddComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
-            entityManager.AddComponentData(entity, new Rock
+            if (entityManager.HasComponent<LocalToWorld>(entity))
+                entityManager.SetComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
+
+            var rock = new Rock
             {
-                Radius = FieldSettings.RockRadius,
+                Radius = spawner.Radius,
                 Speed = speed,
                 SpawnPosition = transform.Position
-            });
-
-            entityManager.AddSharedComponent(entity, new PhysicsWorldIndex(0));
-            entityManager.AddComponentData(entity, new PhysicsVelocity());
-            entityManager.AddComponentData(entity,
-                PhysicsMass.CreateDynamic(MassProperties.CreateSphere(FieldSettings.RockRadius), 1f));
-            entityManager.AddComponentData(entity, new PhysicsGravityFactor { Value = 0f });
-
-            var rockMaterial = new Material
-            {
-                Friction = 0.1f,
-                Restitution = 0f,
-                FrictionCombinePolicy = Material.CombinePolicy.Minimum,
-                RestitutionCombinePolicy = Material.CombinePolicy.Minimum
             };
-            var geometry = new SphereGeometry { Center = float3.zero, Radius = FieldSettings.RockRadius };
-            entityManager.AddComponentData(entity, new PhysicsCollider
-            {
-                Value = SphereCollider.Create(geometry, CollisionFilter.Default, rockMaterial)
-            });
 
-            RenderMeshUtility.AddComponents(entity, entityManager, description, renderMeshArray,
-                MaterialMeshInfo.FromRenderMeshArrayIndices(0, 0));
+            if (entityManager.HasComponent<Rock>(entity))
+                entityManager.SetComponentData(entity, rock);
+            else
+                entityManager.AddComponentData(entity, rock);
+
+            // Kinemation prefabs only have animation/render components. Add the physics
+            // pieces required by RockMoveSystem unless the prefab already provides them.
+            if (!entityManager.HasComponent<PhysicsVelocity>(entity))
+                entityManager.AddComponentData(entity, new PhysicsVelocity());
+
+            if (!entityManager.HasComponent<PhysicsWorldIndex>(entity))
+                entityManager.AddSharedComponent(entity, new PhysicsWorldIndex(0));
+
+            if (!entityManager.HasComponent<PhysicsMass>(entity))
+                entityManager.AddComponentData(entity,
+                    PhysicsMass.CreateDynamic(MassProperties.CreateSphere(spawner.Radius), 1f));
+
+            if (!entityManager.HasComponent<PhysicsGravityFactor>(entity))
+                entityManager.AddComponentData(entity, new PhysicsGravityFactor { Value = 0f });
+
+            if (!entityManager.HasComponent<PhysicsCollider>(entity))
+            {
+                var rockMaterial = new Material
+                {
+                    Friction = 0.1f,
+                    Restitution = 0f,
+                    FrictionCombinePolicy = Material.CombinePolicy.Minimum,
+                    RestitutionCombinePolicy = Material.CombinePolicy.Minimum
+                };
+                var geometry = new SphereGeometry { Center = float3.zero, Radius = spawner.Radius };
+                entityManager.AddComponentData(entity, new PhysicsCollider
+                {
+                    Value = SphereCollider.Create(geometry, CollisionFilter.Default, rockMaterial)
+                });
+            }
         }
     }
 }

@@ -1,5 +1,23 @@
 {
   "dependencies": {
+    "com.latios.latiosframework": {
+      "version": "https://github.com/Dreaming381/Latios-Framework.git",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.entities": "1.4.8",
+        "com.unity.entities.graphics": "1.4.21",
+        "com.unity.burst": "1.8.30"
+      },
+      "hash": "9dd48941549a300341aa9ffcb32be69b70e0b410"
+    },
+    "com.latios.latiosframework.addons": {
+      "version": "https://github.com/Dreaming381/Latios-Framework-Add-Ons.git",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "0e888e79b9ac4d87281094115566ad31145bb761"
+    },
     "com.unity.2d.sprite": {
       "version": "1.0.0",
       "depth": 1,
