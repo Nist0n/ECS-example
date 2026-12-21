@@ -13,36 +13,53 @@
 | Unity Physics | 1.4.7 |
 | Input System | 1.20.0 |
 | URP | 17.3.0 |
+| Latios Framework | Kinemation + Mecanim V2 (git-пакет) |
 
 ## Принципы (намеренно просто)
 
-* Один default world Unity Entities. Своего мира, `ICustomBootstrap` и отдельной сборки
-  `Game.Bootstrap` нет — мир создаётся стандартным механизмом Entities.
+* Мир создаётся `LatiosBootstrap` (`ICustomBootstrap`) по минимальному варианту
+  `Transforms – Injection Workflow`: это `LatiosWorld`, в который встроены стандартные
+  системы Unity Entities и установлены Kinemation + Mecanim V2. Отдельной сборки
+  `Game.Bootstrap` нет. В сборке `LatiosBootstrap` обязательно определено
+  `LATIOS_TRANSFORMS_UNITY` (иначе `#error` при компиляции).
 * Никаких кастомных групп систем. Используются только встроенные группы:
   * `InitializationSystemGroup` — однократная инициализация и генерация поля;
   * `FixedStepSimulationSystemGroup` — вся игровая логика и физика (60 Гц);
+  * `SimulationSystemGroup` (встроенный `TransformSystemGroup` → `AnimationPlayerSystem`);
   * `PresentationSystemGroup` — камера.
 * Порядок систем задаётся явно через `[UpdateBefore]` / `[UpdateAfter]` внутри встроенных групп.
 * Вся логика до физики стоит с `[UpdateBefore(typeof(PhysicsSystemGroup))]`.
 * Structural changes — напрямую через `EntityManager` (масштабы MVP маленькие: ≤30 камней,
   28 препятствий). Пулы, enableable-компоненты и ECB-конвейеры не используются.
-* Burst — в горячих системах (flow field, движение камней, управление игроком).
-  Managed-код допустим в воде, спавне с рендер-ресурсами и мосте камеры.
-* Сборки: `Game.Core` (компоненты + системы), `Game.Presentation` (`CameraRig`).
-  `Game.Authoring` и `Game.UI` пока пустые заготовки.
+* Burst — в горячих системах (flow field, движение камней, управление игроком,
+  сэмплирование анимаций). Managed-код допустим в воде, спавне с рендер-ресурсами и
+  мосте камеры.
+* Сборки:
+  * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem` и `PrefabSpawnSystem`;
+  * `Game.Presentation` — `CameraRig`;
+  * `Game.Authoring` — авторские MonoBehaviour и baker'ы анимации (`AnimationClipsAuthoring`,
+    `AnimationStateAuthoring`, `AnimationTransitionAuthoring`) и спавна (`PrefabSpawnerAuthoring`);
+  * `LatiosBootstrap` — `ICustomBootstrap` / `ICustomBakingBootstrap` / `ICustomEditorBootstrap`
+    для Kinemation + Mecanim V2;
+  * `Game.UI` пока пустая заготовка.
 
 ## Сцены и запуск
 
 * `Assets/_Project/Scenes/Main.unity` — основная сцена: камера (`Main Camera` с
   `CameraRig`), свет, ссылка на SubScene `Field.unity`.
-* `Assets/_Project/Scenes/SubScenes/Field.unity` — плоскость земли (10×10, масштаб 8 → 80×80 м)
-  и `PhysicsStep`.
-* При входе в Play Mode Unity Entities автоматически создаёт default world и все системы из
-  `Game.Core`. `CameraRig.Start()` находит `Camera.main` и делает её ортографической,
-  смотрит строго вниз (`Euler(90, 0, 0)`), задаёт фон и кэширует query на `CameraRigState`.
+* `Assets/_Project/Scenes/SubScenes/Field.unity` — плоскость земли (10×10, масштаб 8 → 80×80 м),
+  `PhysicsStep` и объект с `PrefabSpawnerAuthoring` (назначен анимированный prefab
+  `Assets/Prefabs/Goofy Running (1).prefab`).
+* При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
+  Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
+  находит `Camera.main` и делает её ортографической, смотрит строго вниз (`Euler(90, 0, 0)`),
+  задаёт фон и кэширует query на `CameraRigState`.
 * Первый кадр: `InitializationSystemGroup` последовательно выполняет
   `CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild`.
-  Далее каждый FixedStep (60 Гц) идёт игровой цикл, а в Presentation обновляется камера.
+  Далее каждый FixedStep (60 Гц) идёт игровой цикл, в Simulation после трансформов
+  сэмплируются анимации, а в Presentation обновляется камера.
+* Подробное описание анимации, спавна префаба и Latios-шейдера —
+  `Assets/_Project/Docs/LatiosAnimationAndSkinning.md`.
 
 ## Константы поля и камеры
 
@@ -66,16 +83,21 @@
 | `PlayerIntent` | синглтон | ввод (Move, DashPressed) |
 | `MowerStats` | игрок | скорость/рывок (задел под улучшения) |
 | `DashState` | игрок | состояние рывка |
-| `Rock` | камень | радиус, скорость, точка спавна |
+| `Rock` | заспавненная сущность | радиус, скорость, точка спавна; маркер для лимита `MaxAlive` |
 | `GridObstacle` | препятствие | half-extent куба для сетки |
 | `ObstacleGridData` | синглтон | сетка `Blocked`, направления `Flow`, текущая клетка игрока |
 | `CameraRigState` | синглтон | позиция/зум камеры для `CameraRig` |
+| `PrefabSpawner` | синглтон | ссылка на prefab и параметры спавна |
+| `AnimationClipsHolder` | анимированная сущность | `BlobAssetReference<SkeletonClipSetBlob>` с клипами |
+| `AnimationState` | анимированная сущность | текущий клип, время, скорость |
+| `AnimationTransition` | анимированная сущность | состояние инерционного перехода между клипами |
 
 ## Системы и порядок кадра
 
 ```
 Initialization:  CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
-FixedStep:       InputGather → PlayerControl → FlowField → RockMove → RockSpawn → Physics
+FixedStep:       InputGather → PlayerControl → FlowField → RockMove → PrefabSpawn → Physics
+Simulation:      TransformSystemGroup → AnimationPlayer → ...
 Presentation:    CameraSystem → CameraRig (LateUpdate)
 ```
 
@@ -108,9 +130,12 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
    в сторону движения; при отсутствии ввода скорость 0.
 3. `FlowFieldSystem` — общий flow field (Dijkstra, 8 соседей) от клетки игрока.
    Пересчитывается **только** при смене клетки игрока.
-4. `RockSpawnSystem` — раз в 1.4 с (первый через 1.5 с) спавнит камень в кольце **вне
-   прямоугольника камеры**, в свободной клетке, со снаппингом к её центру; лимит 30 камней.
-5. `RockMoveSystem` — `UpdateAfter(FlowField)` — каждому камню пишет `PhysicsVelocity`
+4. `PrefabSpawnSystem` — `UpdateBefore(PhysicsSystemGroup)` — раз в 1.4 с (первый через 1.5 с)
+   инстанцирует назначенный анимированный prefab в кольце **вне прямоугольника камеры**,
+   в свободной клетке, со снаппингом к её центру; лимит 30 сущностей с `Rock`. Добавляет
+   `Rock` и недостающие физические компоненты (сфера-коллайдер, `PhysicsVelocity`,
+   `PhysicsMass`, `PhysicsGravityFactor`, `PhysicsWorldIndex`).
+5. `RockMoveSystem` — `UpdateAfter(FlowField)` — каждой сущности с `Rock` пишет `PhysicsVelocity`
    по направлению из `Flow` к центру следующей клетки; ближе `StopDistance` (2.2 м) к игроку —
    скорость 0.
 
@@ -125,6 +150,42 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
 `CameraSystem` — читает `LocalTransform` косилки и пишет `CameraRigState`
 (`Position = (player.x, CameraHeight, player.z)`, `Zoom = CameraZoom`).
 `CameraRig.LateUpdate()` применяет состояние к `UnityEngine.Camera` (позиция, orthographicSize).
+
+## Анимация, скиннинг и шейдер (Latios Kinemation + Mecanim V2)
+
+Подробно — в `Assets/_Project/Docs/LatiosAnimationAndSkinning.md`. Кратко:
+
+* **Bootstrap** (`Assets/_Project/Scripts/LatiosBootstrap/LatiosBootstrap.cs`):
+  * `LatiosBakingBootstrap` устанавливает `KinemationBakingBootstrap` и
+    `MecanimBakingBootstrap.InstallMecanimAddon`;
+  * `LatiosBootstrap` создаёт `LatiosWorld`, встраивает стандартные системы и устанавливает
+    `KinemationBootstrap.InstallKinemation` + `MecanimBootstrap.InstallMecanimAddon`;
+  * `LatiosEditorBootstrap` создаёт редакторский `LatiosWorld` с Kinemation.
+* **Authoring на prefab** (`Game.Authoring`):
+  * `Animator` — источник скелета/анимаций для Kinemation;
+  * `AnimationClipsAuthoring` — упорядоченный список `AnimationClip`; индекс = `ClipID`,
+    `SmartBaker` собирает `SkeletonClipSetBlob` → `AnimationClipsHolder`;
+  * `AnimationStateAuthoring` → `AnimationState { CurrentClipID = 0, Time = 0, Speed = 1 }`;
+  * `AnimationTransitionAuthoring` → `AnimationTransition { Active = 0, NeedsStart = 0 }`;
+  * `SkinnedMeshRenderer` с материалом `Assets/_Project/Art/Shaders/LatiosLit.mat`.
+* **Runtime** (`Game.Core`):
+  * `AnimationPlayerSystem` (`SimulationSystemGroup`, `UpdateAfter(TransformSystemGroup)`,
+    Burst `AnimationPlayerJob`) сэмплирует текущий клип через `OptimizedSkeletonAspect`,
+    `clip.SamplePose`, `skeleton.EndSamplingAndSync()`; при активном переходе —
+    `StartNewInertialBlend` / `InertialBlend`, по завершении `AnimationState` переключается
+    на целевой клип. Запрос перехода — `AnimationUtilities.StartAnimationTransition`.
+  * `PrefabSpawnSystem` (`FixedStep`, до физики) инстанцирует `PrefabSpawner.Prefab` из
+    синглтона, добавляет `Rock` и недостающую физику; `PrefabSpawner` запекается из
+    `PrefabSpawnerAuthoring` в `Field.unity`.
+* **Шейдер** `Lit/LatiosLit` (`Assets/_Project/Art/Shaders/LatiosLit.shadergraph`):
+  URP Lit Shader Graph; `Position/Normal/Tangent (Object)` → `Latios Vertex Skinning`
+  (`Source = Current`, `Algorithm = Matrix`) → блоки `VertexDescription.Position/Normal/Tangent`.
+  Нода генерирует скрытое hybrid-instanced свойство `_latiosCurrentVertexSkinningMatrixBase`,
+  подключает `VertexSkinning.hlsl` и вызывает `vertexSkinMatrix` под
+  `UNITY_DOTS_INSTANCING_ENABLED`; вне DOTS вершины не деформируются. Материал
+  `LatiosLit.mat` включён GPU Instancing; проход `MotionVectors` отключён (используется
+  только `Source = Current`). Без Latios-совместимого шейдера Kinemation не сможет
+  деформировать меш.
 
 ---
 
@@ -221,18 +282,29 @@ Dijkstra с весами 10/14 даёт действительно кратча�
    Скорость перезаписывается каждый FixedStep, поэтому столкновения не «накапливают» срыв
    с маршрута: на следующем шаге камень снова рулит к центру следующей клетки.
 
-## Спавн камней (`RockSpawnSystem`)
+## Спавн префаба (`PrefabSpawnSystem`)
 
+* Конфигурация: `PrefabSpawnerAuthoring` в `Field.unity` → baker создаёт синглтон
+  `PrefabSpawner { Prefab, Radius, SpawnHeight, MinSpeed, MaxSpeed, MaxAlive }`.
+  Если `prefab` не назначен, baker пишет предупреждение и ничего не спавнит.
 * Таймер: первый спавн через 1.5 с, далее каждые 1.4 с; пока `RunState.Phase != Playing` —
-  ничего не спавнит; лимит 30 камней (проверка через `EntityQuery` на `Rock`).
+  ничего не спавнит; лимит `MaxAlive` (по умолчанию 30) проверяется через `EntityQuery`
+  на `Rock`.
 * Позиция: случайный угол и расстояние от игрока не меньше диагонали прямоугольника камеры
-  (`sqrt(halfWidth² + halfHeight²) + 3`), чтобы камень появился за пределами экрана.
+  (`sqrt(halfWidth² + halfHeight²) + 3`), чтобы префаб появился за пределами экрана.
   Дополнительно проверяется, что точка вне прямоугольника камеры и внутри поля с отступом 3 м.
 * Кандидат привязывается к центру клетки (`SnapToCellCenter`) и отбрасывается, если клетка
   blocked или за границей поля; до 64 попыток.
 * RNG берётся из `RunState.Rng`, после попыток записывается обратно (детерминизм забега).
-* Спавн: сфера радиуса 0.5, динамическое тело массой 1, gravity 0, трение 0.1,
-  restitution 0, компоненты `Rock` и `PhysicsVelocity`.
+* Спавн: `EntityManager.Instantiate` префаба; позиция заменяется на `(x, SpawnHeight, z)`,
+  вращение и масштаб префаба сохраняются. Добавляется/обновляется `Rock`; если у префаба
+  нет физических компонентов, добавляются `PhysicsVelocity`, `PhysicsWorldIndex(0)`,
+  `PhysicsMass` (динамическое тело массой 1, сфера радиуса `Radius`),
+  `PhysicsGravityFactor = 0` и `PhysicsCollider` (сфера радиуса `Radius`, трение 0.1,
+  restitution 0, `CombinePolicy.Minimum`). Компоненты Kinemation/анимации префаба
+  сохраняются.
+* Далее `RockMoveSystem` ведёт сущность по flow field, а `AnimationPlayerSystem` каждый
+  кадр сэмплирует анимацию на её текущем `LocalToWorld`.
 
 ## Ввод и управление
 
