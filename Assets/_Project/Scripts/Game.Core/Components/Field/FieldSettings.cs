@@ -24,5 +24,8 @@ namespace Game.Core.Components
 
         /// <summary>Camera height above the field.</summary>
         public const float CameraHeight = 20f;
+
+        /// <summary>Hard upper bound for live grass tufts on the field.</summary>
+        public const int MaxGrassCount = 100000;
     }
 }
