@@ -3,6 +3,22 @@
 Подробное описание текущей упрощённой архитектуры MVP-среза и алгоритмов. Источник истины
 по геймплею — диздок `Диздок газонокос.txt`; по стеку — `Стек.txt`.
 
+## Обязательные правила (объекты, префабы, сцена)
+
+* **Не создавать и не изменять префабы/объекты сцены кодом.** Нельзя генерировать префабы,
+  меши, материалы, дочерние объекты или компоненты в пользовательских ассетах и сценах
+  скриптами/Editor-кодом. Все объекты, которые должны появляться, взаимодействовать, иметь
+  коллайдеры/рендереры и т.д., создаёт и добавляет в сцену/префаб только пользователь.
+* Если системе нужен объект (префаб, коллайдер, зона, точка и т.п.), допустимы два варианта:
+  1. сделать **Holder** — authoring-компонент с полем-ссылкой (`public GameObject prefab`,
+     `public Collider bladeCollider` и т.п.), который пользователь заполняет в инспекторе;
+  2. написать пользователю (в ответе и/или в `Assets/_Project/Docs/`) точную справку: какой
+     компонент на какой объект добавить, какие поля заполнить и куда объект положить на сцене.
+* Компоненты данных ECS и системы могут добавляться к сущностям в рантайме (это логика мира),
+  но это не должно требовать ручного редактирования ассетов пользователя кодом.
+* Любой Holder должен безопасно переживать отсутствие назначенного объекта: писать
+  предупреждение в baker/системе и не ломать остальной мир.
+
 ## Стек
 
 | Компонент | Версия |
@@ -29,8 +45,10 @@
   * `PresentationSystemGroup` — камера.
 * Порядок систем задаётся явно через `[UpdateBefore]` / `[UpdateAfter]` внутри встроенных групп.
 * Вся логика до физики стоит с `[UpdateBefore(typeof(PhysicsSystemGroup))]`.
-* Structural changes — напрямую через `EntityManager` (масштабы MVP маленькие: ≤30 камней,
-  28 препятствий). Пулы, enableable-компоненты и ECB-конвейеры не используются.
+* Structural changes — напрямую через `EntityManager` (масштабы MVP небольшие). Пулы и
+  ECB-конвейеры не используются. Исключение — состояния травы: они реализованы через
+  enableable-компоненты (`GrassIdle`/`GrassFlee`/`GrassDead`), которые переключаются без
+  структурных изменений.
 * Burst — в горячих системах (flow field, движение камней, управление игроком,
   сэмплирование анимаций). Managed-код допустим в воде, спавне с рендер-ресурсами и
   мосте камеры.
@@ -38,7 +56,8 @@
   * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem` и `PrefabSpawnSystem`;
   * `Game.Presentation` — `CameraRig`;
   * `Game.Authoring` — авторские MonoBehaviour и baker'ы анимации (`AnimationClipsAuthoring`,
-    `AnimationStateAuthoring`, `AnimationTransitionAuthoring`) и спавна (`PrefabSpawnerAuthoring`);
+    `AnimationStateAuthoring`, `AnimationTransitionAuthoring`), спавна (`PrefabSpawnerAuthoring`,
+    `GrassSpawnerAuthoring`) и зоны среза травы (`GrassBladeZoneAuthoring`);
   * `LatiosBootstrap` — `ICustomBootstrap` / `ICustomBakingBootstrap` / `ICustomEditorBootstrap`
     для Kinemation + Mecanim V2;
   * `Game.UI` пока пустая заготовка.
@@ -48,8 +67,9 @@
 * `Assets/_Project/Scenes/Main.unity` — основная сцена: камера (`Main Camera` с
   `CameraRig`), свет, ссылка на SubScene `Field.unity`.
 * `Assets/_Project/Scenes/SubScenes/Field.unity` — плоскость земли (10×10, масштаб 8 → 80×80 м),
-  `PhysicsStep` и объект с `PrefabSpawnerAuthoring` (назначен анимированный prefab
-  `Assets/Prefabs/Goofy Running (1).prefab`).
+  `PhysicsStep`, объект с `PrefabSpawnerAuthoring` (камни) и объект с `GrassSpawnerAuthoring`
+  (трава). Для среза травы пользователь сам добавляет объект-зону с коллайдером и
+  `GrassBladeZoneAuthoring` (инструкция — в `Assets/_Project/Docs/GrassSystem.md`).
 * При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
   Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
   находит `Camera.main` и делает её ортографической, смотрит строго вниз (`Euler(90, 0, 0)`),
@@ -91,12 +111,18 @@
 | `AnimationClipsHolder` | анимированная сущность | `BlobAssetReference<SkeletonClipSetBlob>` с клипами |
 | `AnimationState` | анимированная сущность | текущий клип, время, скорость |
 | `AnimationTransition` | анимированная сущность | состояние инерционного перехода между клипами |
+| `Grass` | травинка | маркер + `Speed` (движение напрямую через `LocalTransform`) |
+| `GrassSpawner` | синглтон | префаб травы, лимиты, радиус/скорость побега, ID клипов покоя/побега, XP за травинку |
+| `GrassIdle` / `GrassFlee` / `GrassDead` | травинка | enableable-состояния (включено ровно одно) |
+| `GrassCutStats` | синглтон | `TotalCut` (статистика) и `PendingExperience` (для будущего опыта косилки) |
+| `GrassBladeZone` | синглтон | форма зоны среза (из `GrassBladeZoneAuthoring`), `Size` — множитель для улучшений |
 
 ## Системы и порядок кадра
 
 ```
 Initialization:  CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
-FixedStep:       InputGather → PlayerControl → FlowField → RockMove → PrefabSpawn → Physics
+FixedStep:       InputGather → PlayerControl → FlowField → RockMove → PrefabSpawn
+                 → GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead → Physics
 Simulation:      TransformSystemGroup → AnimationPlayer → ...
 Presentation:    CameraSystem → CameraRig (LateUpdate)
 ```
@@ -305,6 +331,37 @@ Dijkstra с весами 10/14 даёт действительно кратча�
   сохраняются.
 * Далее `RockMoveSystem` ведёт сущность по flow field, а `AnimationPlayerSystem` каждый
   кадр сэмплирует анимацию на её текущем `LocalToWorld`.
+
+## Трава: спавн, состояния и срез
+
+Подробности и инструкция по настройке сцены — `Assets/_Project/Docs/GrassSystem.md`. Кратко:
+
+* **Спавн** (`GrassSpawnSystem`, FixedStep после `PrefabSpawn`): батчами по `SpawnPerStep` до
+  `min(MaxAlive, FieldSettings.MaxGrassCount=100000)` в случайных точках поля вне blocked-клеток
+  и не ближе 1 м к косилке; RNG из `RunState`. Один раз подготавливает runtime-префаб: убирает
+  editor-only `EditorRenderData` (иначе Game-камера не рисует инстансы), добавляет `Grass` и
+  enableable-состояния `GrassIdle`/`GrassFlee`/`GrassDead`, включает `GrassIdle`, выставляет
+  стартовый клип покоя.
+* **Состояния** — три enableable-компонента на каждой травинке, ровно один включён; на каждое
+  состояние своя система, её запрос матчит только сущности с включённым компонентом:
+  * `GrassIdleSystem` — если косилка ближе `FleeRadius`, выключает `GrassIdle`, включает
+    `GrassFlee` и просит анимационный переход на `FleeClipID`;
+  * `GrassFleeSystem` — двигает травинку от косилки, обходя blocked-клетки (скольжение по грани,
+    затем тангенциальное направление); при удалении дальше `FleeRadius + FleeExitMargin`
+    возвращает `GrassIdle` и просит переход на `IdleClipID`;
+  * `GrassDeadSystem` — считает мёртвых травинок, добавляет `TotalCut` и
+    `PendingExperience` в `GrassCutStats`, затем `DestroyEntity` (исчезают в том же кадре).
+* **Срез** (`GrassCutSystem`, перед состоянием): использует синглтон `GrassBladeZone`,
+  запечённый из `GrassBladeZoneAuthoring` (Holder: пользователь создаёт объект с
+  Sphere/Box/CapsuleCollider, коллайдер выключен и служит только шаблоном формы). Зона следует
+  за косилкой; `GrassBladeZone.Size` — множитель размера для будущих улучшений лопастей.
+  Травинки внутри зоны переводятся в `GrassDead`.
+* **Анимация**: ID клипов покоя/побега и длительность перехода задаются в
+  `GrassSpawnerAuthoring` (`idleClipId`, `fleeClipId`, `transitionDuration`) и передаются через
+  `AnimationUtilities.StartAnimationTransition`; если у префаба нет анимационных компонентов,
+  переходы просто пропускаются.
+* Все системы состояний и среза — Burst, но планируются однопоточно (`Schedule`), т.к. пишут
+  биты enableable-компонентов внутри чанков.
 
 ## Ввод и управление
 

@@ -387,6 +387,93 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!1001 &1673101092
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3560219624135488003, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7148946391529555479, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      propertyPath: m_Name
+      value: Grasscutter
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 8096018858197727459, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1673101094}
+  m_SourcePrefab: {fileID: 100100000, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+--- !u!1 &1673101093 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8096018858197727459, guid: 35e18b50b6f9d5649a1a556ffd5619c8, type: 3}
+  m_PrefabInstance: {fileID: 1673101092}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1673101094
+MeshCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1673101093}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 5
+  m_Convex: 1
+  m_CookingOptions: 30
+  m_Mesh: {fileID: 8619449489822547408, guid: 07be6da0b55398b43b3e2e43cc193be2, type: 3}
 --- !u!1 &1789117629
 GameObject:
   m_ObjectHideFlags: 0
@@ -447,3 +534,4 @@ SceneRoots:
   - {fileID: 1789117631}
   - {fileID: 274798446}
   - {fileID: 500000003}
+  - {fileID: 1673101092}

@@ -8,15 +8,15 @@ using Unity.Transforms;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// FixedStep, before physics, after <see cref="GrassSpawnSystem"/>. Moves every grass tuft
-    /// inside <see cref="GrassSpawner.FleeRadius"/> directly away from the mower by editing
-    /// <see cref="LocalTransform"/>. Obstacles are avoided through the blocked pathfinding grid:
-    /// when the escape direction is blocked, the tuft slides along the obstacle face or a
-    /// tangential direction; if every direction is blocked it stays put.
+    /// FixedStep. Runs only for grass with <see cref="GrassFlee"/> enabled. Moves each tuft
+    /// directly away from the mower and avoids obstacles through the blocked pathfinding grid.
+    /// Once the mower is far enough away (with hysteresis), switches back to idle and requests
+    /// the idle animation clip.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateAfter(typeof(GrassIdleSystem))]
+    [UpdateBefore(typeof(GrassDeadSystem))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
-    [UpdateAfter(typeof(GrassSpawnSystem))]
     public partial struct GrassFleeSystem : ISystem
     {
         public void OnCreate(ref SystemState state)
@@ -35,6 +35,8 @@ namespace Game.Core.Systems
             var playerPosition = SystemAPI.GetComponent<LocalTransform>(
                 SystemAPI.GetSingletonEntity<PlayerTag>()).Position;
 
+            float exitRadius = spawner.FleeRadius + math.max(0f, spawner.FleeExitMargin);
+
             var job = new GrassFleeJob
             {
                 Blocked = grid.Blocked.AsReadOnly(),
@@ -42,11 +44,18 @@ namespace Game.Core.Systems
                 Origin = grid.Origin,
                 CellSize = grid.CellSize,
                 PlayerPosition = playerPosition.xz,
-                FleeRadius = spawner.FleeRadius,
-                DeltaTime = SystemAPI.Time.DeltaTime
+                FleeRadiusSq = spawner.FleeRadius * spawner.FleeRadius,
+                ExitRadiusSq = exitRadius * exitRadius,
+                DeltaTime = SystemAPI.Time.DeltaTime,
+                IdleClipID = spawner.IdleClipID,
+                TransitionDuration = spawner.TransitionDuration,
+                IdleLookup = SystemAPI.GetComponentLookup<GrassIdle>(false),
+                AnimationStateLookup = SystemAPI.GetComponentLookup<AnimationState>(true),
+                AnimationTransitionLookup = SystemAPI.GetComponentLookup<AnimationTransition>(false)
             };
 
-            state.Dependency = job.ScheduleParallel(state.Dependency);
+            // State jobs write enableable bits inside chunks, so run single-threaded to avoid races.
+            state.Dependency = job.Schedule(state.Dependency);
         }
 
         [BurstCompile]
@@ -57,15 +66,31 @@ namespace Game.Core.Systems
             public float2 Origin;
             public float CellSize;
             public float2 PlayerPosition;
-            public float FleeRadius;
+            public float FleeRadiusSq;
+            public float ExitRadiusSq;
             public float DeltaTime;
 
-            void Execute(ref LocalTransform transform, in Grass grass)
+            public int IdleClipID;
+            public float TransitionDuration;
+            public ComponentLookup<GrassIdle> IdleLookup;
+            [ReadOnly] public ComponentLookup<AnimationState> AnimationStateLookup;
+            public ComponentLookup<AnimationTransition> AnimationTransitionLookup;
+
+            void Execute(Entity entity, EnabledRefRW<GrassFlee> flee, ref LocalTransform transform, in Grass grass)
             {
                 float2 position = transform.Position.xz;
                 float2 away = position - PlayerPosition;
                 float distanceSq = math.lengthsq(away);
-                if (distanceSq >= FleeRadius * FleeRadius)
+
+                if (distanceSq >= ExitRadiusSq)
+                {
+                    flee.ValueRW = false;
+                    IdleLookup.SetComponentEnabled(entity, true);
+                    RequestClip(entity, IdleClipID);
+                    return;
+                }
+
+                if (distanceSq >= FleeRadiusSq)
                     return;
 
                 // Exactly under the mower: pick a deterministic direction instead of dividing by 0.
@@ -126,6 +151,24 @@ namespace Game.Core.Systems
                 {
                     MoveTo(ref transform, position - tangent);
                 }
+            }
+
+            void RequestClip(Entity entity, int clipId)
+            {
+                if (!AnimationStateLookup.TryGetComponent(entity, out var animationState))
+                    return;
+
+                if (!AnimationTransitionLookup.TryGetComponent(entity, out var transition))
+                    return;
+
+                var info = new TransitionInfo
+                {
+                    TargetClipID = clipId,
+                    TargetTime = 0f,
+                    Duration = TransitionDuration
+                };
+                AnimationUtilities.StartAnimationTransition(info, animationState, ref transition);
+                AnimationTransitionLookup[entity] = transition;
             }
 
             void MoveTo(ref LocalTransform transform, float2 position)

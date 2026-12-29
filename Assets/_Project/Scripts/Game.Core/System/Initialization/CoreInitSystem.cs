@@ -28,6 +28,9 @@ namespace Game.Core.Systems
 
             var cameraStateEntity = em.CreateEntity();
             em.AddComponentData(cameraStateEntity, new CameraRigState());
+
+            var grassStatsEntity = em.CreateEntity();
+            em.AddComponentData(grassStatsEntity, new GrassCutStats());
         }
 
         public void OnUpdate(ref SystemState state)

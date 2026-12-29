@@ -12,6 +12,9 @@ namespace Game.Core.Systems
     /// <see cref="GrassSpawner.MaxAlive"/> is reached. Unlike rocks, grass is allowed to appear
     /// on-screen. Positions and scales come from the run RNG for determinism; positions inside
     /// blocked grid cells are rejected.
+    /// On the first update the runtime prefab template is prepared: editor-only scene data is
+    /// stripped and the grass state components (<see cref="GrassIdle"/>, <see cref="GrassFlee"/>,
+    /// <see cref="GrassDead"/>, <see cref="Grass"/>) are ensured so every instance inherits them.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
@@ -20,7 +23,7 @@ namespace Game.Core.Systems
         const int MaxAttemptsPerTuft = 8;
 
         EntityQuery m_GrassQuery;
-        bool m_PrefabStripped;
+        bool m_PrefabPrepared;
         ComponentType m_EditorRenderDataType;
         bool m_HasEditorRenderDataType;
 
@@ -63,6 +66,18 @@ namespace Game.Core.Systems
 
         public void OnUpdate(ref SystemState state)
         {
+            // Prepare the prefab template before acquiring any SystemAPI handles: structural
+            // changes on the prefab would invalidate handles held across the change.
+            if (!m_PrefabPrepared)
+            {
+                var spawnerForPrep = SystemAPI.GetSingleton<GrassSpawner>();
+                if (spawnerForPrep.Prefab == Entity.Null)
+                    return;
+
+                PreparePrefab(state.EntityManager, in spawnerForPrep, m_EditorRenderDataType, m_HasEditorRenderDataType);
+                m_PrefabPrepared = true;
+            }
+
             var runState = SystemAPI.GetSingletonRW<RunState>();
             if (runState.ValueRO.Phase != RunPhase.Playing)
                 return;
@@ -70,13 +85,6 @@ namespace Game.Core.Systems
             var spawner = SystemAPI.GetSingleton<GrassSpawner>();
             if (spawner.Prefab == Entity.Null)
                 return;
-
-            if (!m_PrefabStripped)
-            {
-                m_PrefabStripped = true;
-                if (m_HasEditorRenderDataType && state.EntityManager.HasComponent(spawner.Prefab, m_EditorRenderDataType))
-                    state.EntityManager.RemoveComponent(spawner.Prefab, m_EditorRenderDataType);
-            }
 
             int maxAlive = math.min(spawner.MaxAlive, FieldSettings.MaxGrassCount);
             int alive = m_GrassQuery.CalculateEntityCount();
@@ -138,6 +146,41 @@ namespace Game.Core.Systems
             points.Dispose();
         }
 
+        static void PreparePrefab(
+            EntityManager entityManager,
+            in GrassSpawner spawner,
+            ComponentType editorRenderDataType,
+            bool hasEditorRenderDataType)
+        {
+            var prefab = spawner.Prefab;
+
+            if (hasEditorRenderDataType && entityManager.HasComponent(prefab, editorRenderDataType))
+                entityManager.RemoveComponent(prefab, editorRenderDataType);
+
+            if (!entityManager.HasComponent<GrassIdle>(prefab))
+                entityManager.AddComponent<GrassIdle>(prefab);
+            if (!entityManager.HasComponent<GrassFlee>(prefab))
+                entityManager.AddComponent<GrassFlee>(prefab);
+            if (!entityManager.HasComponent<GrassDead>(prefab))
+                entityManager.AddComponent<GrassDead>(prefab);
+            if (!entityManager.HasComponent<Grass>(prefab))
+                entityManager.AddComponent<Grass>(prefab);
+
+            entityManager.SetComponentEnabled<GrassIdle>(prefab, true);
+            entityManager.SetComponentEnabled<GrassFlee>(prefab, false);
+            entityManager.SetComponentEnabled<GrassDead>(prefab, false);
+
+            if (entityManager.HasComponent<AnimationState>(prefab))
+            {
+                var animationState = entityManager.GetComponentData<AnimationState>(prefab);
+                animationState.CurrentClipID = spawner.IdleClipID;
+                entityManager.SetComponentData(prefab, animationState);
+            }
+
+            if (entityManager.HasComponent<AnimationTransition>(prefab))
+                entityManager.SetComponentData(prefab, new AnimationTransition());
+        }
+
         static void SpawnBatch(
             EntityManager entityManager,
             in GrassSpawner spawner,
@@ -145,7 +188,6 @@ namespace Game.Core.Systems
             int count)
         {
             var prefabTransform = entityManager.GetComponentData<LocalTransform>(spawner.Prefab);
-            bool prefabHasGrass = entityManager.HasComponent<Grass>(spawner.Prefab);
             var entities = entityManager.Instantiate(spawner.Prefab, count, Allocator.Temp);
 
             for (int i = 0; i < count; i++)
@@ -161,11 +203,7 @@ namespace Game.Core.Systems
                 if (entityManager.HasComponent<LocalToWorld>(entity))
                     entityManager.SetComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
 
-                var grass = new Grass { Speed = point.Speed };
-                if (prefabHasGrass)
-                    entityManager.SetComponentData(entity, grass);
-                else
-                    entityManager.AddComponentData(entity, grass);
+                entityManager.SetComponentData(entity, new Grass { Speed = point.Speed });
             }
 
             entities.Dispose();
