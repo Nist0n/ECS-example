@@ -12,11 +12,52 @@ namespace Game.Core.Systems
     /// </summary>
     public static class PrimitiveRenderData
     {
+        static Mesh s_CubeMesh;
         static Mesh s_SphereMesh;
         static Material s_ObstacleMaterial;
         static Material s_RockMaterial;
 
-        public static Mesh CubeMesh => MowerRenderData.GetOrCreateCube();
+        public static Mesh CubeMesh
+        {
+            get
+            {
+                if (s_CubeMesh == null)
+                    s_CubeMesh = BuildCube();
+                return s_CubeMesh;
+            }
+        }
+
+        /// <summary>Unit cube mesh generated programmatically (used by obstacles).</summary>
+        static Mesh BuildCube()
+        {
+            var vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, -0.5f),
+                new Vector3( 0.5f, -0.5f, -0.5f),
+                new Vector3( 0.5f,  0.5f, -0.5f),
+                new Vector3(-0.5f,  0.5f, -0.5f),
+                new Vector3(-0.5f, -0.5f,  0.5f),
+                new Vector3( 0.5f, -0.5f,  0.5f),
+                new Vector3( 0.5f,  0.5f,  0.5f),
+                new Vector3(-0.5f,  0.5f,  0.5f),
+            };
+            var indices = new[]
+            {
+                0, 2, 1, 0, 3, 2,
+                4, 5, 6, 4, 6, 7,
+                0, 4, 7, 0, 7, 3,
+                1, 2, 6, 1, 6, 5,
+                0, 1, 5, 0, 5, 4,
+                3, 7, 6, 3, 6, 2,
+            };
+
+            var mesh = new Mesh();
+            mesh.vertices = vertices;
+            mesh.SetIndices(indices, MeshTopology.Triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
 
         public static Mesh SphereMesh
         {

@@ -16,7 +16,7 @@ namespace Game.Core.Systems
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
-    [UpdateAfter(typeof(PlayerControlSystem))]
+    [UpdateAfter(typeof(MowerDeadSystem))]
     public partial struct FlowFieldSystem : ISystem
     {
         const byte NoDirection = 255;

@@ -11,7 +11,7 @@ namespace Game.Core.Systems
     /// Runs in FixedStep before player control. Gated by RunState.Phase.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
-    [UpdateBefore(typeof(PlayerControlSystem))]
+    [UpdateBefore(typeof(MowerIdleSystem))]
     public partial struct InputGatherSystem : ISystem
     {
         public void OnUpdate(ref SystemState state)

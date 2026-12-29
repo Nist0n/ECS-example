@@ -1,86 +1,50 @@
-using System.Collections.Generic;
+using System;
+using Game.Core.Components;
+using Unity.Collections;
 using Unity.Entities;
-using Unity.Entities.Graphics;
-using Unity.Rendering;
 using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Transforms;
 using UnityEngine;
-using UnityEngine.Rendering;
-using Game.Core.Components;
 
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Holds the managed render resources (Mesh + Material) for the mower so they are not
-    /// garbage-collected. The RenderMeshArray shared component stores UnityObjectRef handles
-    /// to these objects; keeping them alive in managed memory keeps the references valid.
-    /// (Placeholder: static mutable holder — to be replaced by proper authoring later.)
-    /// </summary>
-    public static class MowerRenderData
-    {
-        public static UnityEngine.Mesh MowerMesh;
-        public static UnityEngine.Material MowerMaterial;
-
-        /// <summary>Creates a unit cube mesh programmatically (avoids GetBuiltinResource,
-        /// which crashes when called during bootstrap's OnCreate).</summary>
-        public static UnityEngine.Mesh GetOrCreateCube()
-        {
-            if (MowerMesh != null)
-                return MowerMesh;
-
-            var vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, -0.5f), // 0
-                new Vector3( 0.5f, -0.5f, -0.5f), // 1
-                new Vector3( 0.5f,  0.5f, -0.5f), // 2
-                new Vector3(-0.5f,  0.5f, -0.5f), // 3
-                new Vector3(-0.5f, -0.5f,  0.5f), // 4
-                new Vector3( 0.5f, -0.5f,  0.5f), // 5
-                new Vector3( 0.5f,  0.5f,  0.5f), // 6
-                new Vector3(-0.5f,  0.5f,  0.5f), // 7
-            };
-            var indices = new[]
-            {
-                // Back face (-z)
-                0, 2, 1, 0, 3, 2,
-                // Front face (+z)
-                4, 5, 6, 4, 6, 7,
-                // Left face (-x)
-                0, 4, 7, 0, 7, 3,
-                // Right face (+x)
-                1, 2, 6, 1, 6, 5,
-                // Bottom face (-y)
-                0, 1, 5, 0, 5, 4,
-                // Top face (+y) — clockwise when viewed from above (top-down camera)
-                3, 7, 6, 3, 6, 2,
-            };
-
-            var mesh = new UnityEngine.Mesh();
-            mesh.vertices = vertices;
-            mesh.SetIndices(indices, MeshTopology.Triangles, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds(); // required: RenderBounds is derived from mesh.bounds
-            MowerMesh = mesh;
-            return mesh;
-        }
-    }
-
-    /// <summary>
-    /// Spawns the placeholder cube mower as a dynamic physics body (gravity 0, top-down)
-    /// with render components (Entities Graphics). One-time, idempotent.
-    /// The spawn runs in OnUpdate (first frame) rather than OnCreate, because managed Unity
-    /// asset operations (Mesh/Material/Shader) are not safe during bootstrap's OnCreate.
+    /// Initialization. Spawns the mower from the prefab assigned in
+    /// <c>MowerSpawnerAuthoring</c> (Field subscene) and attaches the gameplay components:
+    /// PlayerTag, MowerStats, DashState, health/damage buffer, the four enableable state
+    /// components (Idle enabled) and the dynamic physics body. Runs once per world.
+    /// Does NOT create any prefab/object itself — the prefab is supplied by the user.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     public partial struct MowerSpawnSystem : ISystem
     {
-        const float MowerMoveSpeed = 8f;
-        const float MowerDashCooldown = 2f;
-        const float MowerDashSpeed = 20f;
-        const float MowerDashTime = 0.2f;
-
         bool m_Done;
+        bool m_Prepared;
+        bool m_WarnedMissingSpawner;
+        bool m_WarnedMissingPrefab;
+        ComponentType m_EditorRenderDataType;
+        bool m_HasEditorRenderDataType;
+
+        public void OnCreate(ref SystemState state)
+        {
+            m_HasEditorRenderDataType = TryFindEditorRenderDataType(out Type editorRenderDataType);
+            if (m_HasEditorRenderDataType)
+                m_EditorRenderDataType = new ComponentType(editorRenderDataType);
+        }
+
+        static bool TryFindEditorRenderDataType(out Type type)
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                type = assembly.GetType("Unity.Entities.EditorRenderData");
+                if (type != null)
+                    return true;
+            }
+
+            type = null;
+            return false;
+        }
 
         public void OnUpdate(ref SystemState state)
         {
@@ -95,60 +59,242 @@ namespace Game.Core.Systems
                 return;
             }
 
-            var em = state.EntityManager;
-            Entity mower = em.CreateEntity(typeof(LocalTransform));
-
-            // Movement / state.
-            // IMPORTANT: use FromPosition — the default LocalTransform has Scale = 0 and an
-            // invalid (0,0,0,0) rotation, which makes the mesh invisible (zero matrix).
-            var spawnTransform = LocalTransform.FromPosition(new float3(0f, 0.5f, 0f));
-            em.SetComponentData(mower, spawnTransform);
-            em.AddComponentData(mower, new LocalToWorld { Value = spawnTransform.ToMatrix() });
-            em.AddComponentData(mower, new PlayerTag());
-            em.AddComponentData(mower, new MowerStats
+            if (!SystemAPI.TryGetSingleton<MowerSpawner>(out MowerSpawner spawner))
             {
-                MoveSpeed = MowerMoveSpeed,
-                DashCooldown = MowerDashCooldown,
-                DashSpeed = MowerDashSpeed,
-                DashTime = MowerDashTime
-            });
-            em.AddComponentData(mower, new DashState());
+                if (!m_WarnedMissingSpawner)
+                {
+                    Debug.LogWarning("MowerSpawnSystem: no MowerSpawner in the world. Add MowerSpawnerAuthoring to an object in the Field subscene and assign the mower prefab; the mower will not spawn.");
+                    m_WarnedMissingSpawner = true;
+                }
+                return;
+            }
 
-            // Physics — dynamic body, gravity 0 (top-down).
-            // PhysicsWorldIndex is REQUIRED: BuildPhysicsWorld only simulates entities that carry it.
-            em.AddSharedComponent(mower, new PhysicsWorldIndex(0));
-            em.AddComponentData(mower, new PhysicsVelocity());
-            var massProperties = MassProperties.CreateBox(new float3(1f, 1f, 1f));
-            // Heavy mower: rocks collide with it physically, but cannot shove it across the field.
-            em.AddComponentData(mower, PhysicsMass.CreateDynamic(massProperties, 1000f));
-            em.AddComponentData(mower, new PhysicsGravityFactor { Value = 0f });
+            if (spawner.Prefab == Entity.Null)
+            {
+                if (!m_WarnedMissingPrefab)
+                {
+                    Debug.LogWarning("MowerSpawnSystem: the assigned mower prefab is null; the mower will not spawn.");
+                    m_WarnedMissingPrefab = true;
+                }
+                return;
+            }
 
-            var boxGeometry = new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f, 1f, 1f) };
-            em.AddComponentData(mower, new PhysicsCollider { Value = Unity.Physics.BoxCollider.Create(boxGeometry) });
+            var em = state.EntityManager;
 
-            // Render — programmatic cube mesh + material via RenderMeshArray
-            var cubeMesh = MowerRenderData.GetOrCreateCube();
-            // Always create a fresh material to avoid stale static state between play sessions.
-            // URP Unlit: property is _BaseColor; falls back to the built-in unlit shader.
-            var shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null)
-                shader = Shader.Find("Unlit/Color");
-            var material = new UnityEngine.Material(shader);
-            material.SetColor("_BaseColor", new Color(0.2f, 0.8f, 0.2f));
-            MowerRenderData.MowerMaterial = material;
+            // Prepare the prefab template once (editor-only scene data / stray baked child
+            // physics / blade zone placement). This is a structural change on the prefab
+            // template, so do it before instancing and before taking any entity references.
+            if (!m_Prepared)
+            {
+                PreparePrefab(em, spawner.Prefab, m_EditorRenderDataType, m_HasEditorRenderDataType);
+                m_Prepared = true;
+            }
 
-            // Use the constructor API for runtime entity creation (per Entities Graphics docs)
-            var renderMeshArray = new RenderMeshArray(
-                new UnityEngine.Material[] { material },
-                new UnityEngine.Mesh[] { cubeMesh });
-
-            var materialMeshInfo = MaterialMeshInfo.FromRenderMeshArrayIndices(0, 0);
-            var renderMeshDescription = new RenderMeshDescription(
-                shadowCastingMode: ShadowCastingMode.Off,
-                receiveShadows: false);
-            RenderMeshUtility.AddComponents(mower, em, renderMeshDescription, renderMeshArray, materialMeshInfo);
-
+            Entity mower = em.Instantiate(spawner.Prefab);
+            SetupMower(em, mower, in spawner);
             m_Done = true;
+        }
+
+        static void PreparePrefab(
+            EntityManager em,
+            Entity prefab,
+            ComponentType editorRenderDataType,
+            bool hasEditorRenderDataType)
+        {
+            bool hasZone = false;
+            GrassBladeZone zone = default;
+            bool rootHadZone = em.HasComponent<GrassBladeZone>(prefab);
+
+            if (em.HasComponent<LinkedEntityGroup>(prefab))
+            {
+                // Copy the linked list first: removing components is a structural change.
+                NativeArray<Entity> linked = em.GetBuffer<LinkedEntityGroup>(prefab).Reinterpret<Entity>().ToNativeArray(Allocator.Temp);
+                try
+                {
+                    for (int i = 0; i < linked.Length; i++)
+                    {
+                        Entity child = linked[i];
+                        if (child == prefab)
+                            continue;
+
+                        if (hasEditorRenderDataType && em.HasComponent(child, editorRenderDataType))
+                            em.RemoveComponent(child, editorRenderDataType);
+
+                        // The blade zone is authored on a prefab child. Move it to the prefab
+                        // root so the spawned mower root owns it (GrassCutSystem reads it from
+                        // the player entity) and other children are not affected.
+                        if (em.HasComponent<GrassBladeZone>(child))
+                        {
+                            zone = em.GetComponentData<GrassBladeZone>(child);
+                            hasZone = true;
+                            em.RemoveComponent<GrassBladeZone>(child);
+                        }
+
+                        // Prefab children (e.g. the skinned mesh Collider) may be baked by
+                        // Unity Physics as separate static bodies. The mower's dynamic body
+                        // is added on the root in SetupMower, so strip stray physics.
+                        if (em.HasComponent<PhysicsCollider>(child))
+                            em.RemoveComponent<PhysicsCollider>(child);
+                        if (em.HasComponent<PhysicsVelocity>(child))
+                            em.RemoveComponent<PhysicsVelocity>(child);
+                        if (em.HasComponent<PhysicsMass>(child))
+                            em.RemoveComponent<PhysicsMass>(child);
+                        if (em.HasComponent<PhysicsGravityFactor>(child))
+                            em.RemoveComponent<PhysicsGravityFactor>(child);
+                        if (em.HasComponent<PhysicsWorldIndex>(child))
+                            em.RemoveComponent<PhysicsWorldIndex>(child);
+                    }
+                }
+                finally
+                {
+                    linked.Dispose();
+                }
+            }
+            else if (hasEditorRenderDataType && em.HasComponent(prefab, editorRenderDataType))
+            {
+                em.RemoveComponent(prefab, editorRenderDataType);
+            }
+
+            if (hasZone && !rootHadZone)
+                em.AddComponentData(prefab, zone);
+        }
+
+        static void SetupMower(EntityManager em, Entity mower, in MowerSpawner spawner)
+        {
+            float scale = math.max(spawner.ModelScale, 0.001f);
+
+            var transform = em.GetComponentData<LocalTransform>(mower);
+            transform.Position = spawner.SpawnPosition;
+            transform.Rotation = math.mul(
+                quaternion.RotateY(math.radians(spawner.SpawnYawDegrees)),
+                spawner.ModelRotationOffset);
+            transform.Scale = scale;
+            em.SetComponentData(mower, transform);
+            if (em.HasComponent<LocalToWorld>(mower))
+                em.SetComponentData(mower, new LocalToWorld { Value = transform.ToMatrix() });
+
+            if (!em.HasComponent<PlayerTag>(mower))
+                em.AddComponentData(mower, new PlayerTag());
+
+            var stats = new MowerStats
+            {
+                MoveSpeed = spawner.MoveSpeed,
+                DashCooldown = spawner.DashCooldown,
+                DashSpeed = spawner.DashSpeed,
+                DashTime = spawner.DashTime
+            };
+            if (em.HasComponent<MowerStats>(mower))
+                em.SetComponentData(mower, stats);
+            else
+                em.AddComponentData(mower, stats);
+
+            if (em.HasComponent<DashState>(mower))
+                em.SetComponentData(mower, default(DashState));
+            else
+                em.AddComponentData(mower, new DashState());
+
+            var health = new MowerHealth { Current = spawner.MaxHealth, Max = spawner.MaxHealth };
+            if (em.HasComponent<MowerHealth>(mower))
+                em.SetComponentData(mower, health);
+            else
+                em.AddComponentData(mower, health);
+
+            if (em.HasComponent<MowerStateRequests>(mower))
+                em.SetComponentData(mower, default(MowerStateRequests));
+            else
+                em.AddComponentData(mower, new MowerStateRequests());
+
+            var stateData = new MowerStateData { JustEntered = 1, DamagedRemaining = 0f };
+            if (em.HasComponent<MowerStateData>(mower))
+                em.SetComponentData(mower, stateData);
+            else
+                em.AddComponentData(mower, stateData);
+
+            if (!em.HasComponent<MowerDamageRequest>(mower))
+                em.AddBuffer<MowerDamageRequest>(mower);
+            else
+                em.GetBuffer<MowerDamageRequest>(mower).Clear();
+
+            if (!em.HasComponent<MowerStateEvent>(mower))
+                em.AddBuffer<MowerStateEvent>(mower);
+            else
+                em.GetBuffer<MowerStateEvent>(mower).Clear();
+
+            // State components: all four present, Idle enabled, entry flagged.
+            if (!em.HasComponent<MowerIdle>(mower))
+                em.AddComponent<MowerIdle>(mower);
+            if (!em.HasComponent<MowerMove>(mower))
+                em.AddComponent<MowerMove>(mower);
+            if (!em.HasComponent<MowerDamaged>(mower))
+                em.AddComponent<MowerDamaged>(mower);
+            if (!em.HasComponent<MowerDead>(mower))
+                em.AddComponent<MowerDead>(mower);
+
+            em.SetComponentEnabled<MowerIdle>(mower, true);
+            em.SetComponentEnabled<MowerMove>(mower, false);
+            em.SetComponentEnabled<MowerDamaged>(mower, false);
+            em.SetComponentEnabled<MowerDead>(mower, false);
+
+            if (em.HasComponent<Game.Core.Components.AnimationState>(mower))
+            {
+                var animationState = em.GetComponentData<Game.Core.Components.AnimationState>(mower);
+                animationState.CurrentClipID = spawner.IdleClipID;
+                animationState.Time = 0f;
+                animationState.Speed = 1f;
+                em.SetComponentData(mower, animationState);
+
+                if (em.HasComponent<Game.Core.Components.AnimationTransition>(mower))
+                    em.SetComponentData(mower, default(Game.Core.Components.AnimationTransition));
+            }
+            else
+            {
+                Debug.LogWarning("MowerSpawnSystem: the assigned mower prefab has no AnimationState. Add Animator + AnimationClipsAuthoring/AnimationStateAuthoring/AnimationTransitionAuthoring to the prefab root to animate it.");
+            }
+
+            // Dynamic physics body on the root (gravity 0, heavy so rocks cannot shove it).
+            // The root transform is scaled visually by ModelScale, and Unity Physics scales the
+            // collider by LocalToWorld scale, so divide the geometry by scale to keep the
+            // physical box equal to ColliderSize in world units.
+            if (!em.HasComponent<PhysicsWorldIndex>(mower))
+                em.AddSharedComponent(mower, new PhysicsWorldIndex(0));
+
+            if (!em.HasComponent<PhysicsVelocity>(mower))
+                em.AddComponentData(mower, new PhysicsVelocity());
+            else
+                em.SetComponentData(mower, default(PhysicsVelocity));
+
+            // The root pivot sits on the ground (model pivot), so shift the box up by half its
+            // height. Otherwise the collider starts overlapping the ground plane at y = 0.
+            float3 boxSizeLocal = spawner.ColliderSize / scale;
+            float3 boxCenterLocal = new float3(0f, boxSizeLocal.y * 0.5f, 0f);
+
+            var massProperties = MassProperties.CreateBox(boxSizeLocal);
+            massProperties.MassDistribution.Transform = new RigidTransform(quaternion.identity, boxCenterLocal);
+            var mass = PhysicsMass.CreateDynamic(massProperties, 1000f);
+            if (!em.HasComponent<PhysicsMass>(mower))
+                em.AddComponentData(mower, mass);
+            else
+                em.SetComponentData(mower, mass);
+
+            var gravity = new PhysicsGravityFactor { Value = 0f };
+            if (!em.HasComponent<PhysicsGravityFactor>(mower))
+                em.AddComponentData(mower, gravity);
+            else
+                em.SetComponentData(mower, gravity);
+
+            var collider = new PhysicsCollider
+            {
+                Value = Unity.Physics.BoxCollider.Create(new BoxGeometry
+                {
+                    Center = boxCenterLocal,
+                    Orientation = quaternion.identity,
+                    Size = boxSizeLocal
+                })
+            };
+            if (!em.HasComponent<PhysicsCollider>(mower))
+                em.AddComponentData(mower, collider);
+            else
+                em.SetComponentData(mower, collider);
         }
     }
 }

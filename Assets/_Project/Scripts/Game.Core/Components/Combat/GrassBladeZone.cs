@@ -12,9 +12,12 @@ namespace Game.Core.Components
 
     /// <summary>
     /// Singleton baked from <c>GrassBladeZoneAuthoring</c>. Describes the mower's blade cutting
-    /// zone, centered on the mower and aligned with its rotation. Dimensions are stored in the
-    /// mower's local XZ space. <see cref="Size"/> is an initial/runtime multiplier so a future
-    /// blade-size upgrade can change the cutting zone (e.g. <c>zone.Size = newSize</c>).
+    /// zone. If the authoring sits on a child of the mower prefab, <see cref="Center"/> and
+    /// <see cref="Rotation"/> store the collider pose relative to the prefab root; if it sits
+    /// on a standalone scene holder they are zero/identity and the zone is centered on the
+    /// mower. Dimensions are in the mower's local space. <see cref="Size"/> is a runtime
+    /// multiplier so a future blade-size upgrade can change the zone
+    /// (e.g. <c>zone.Size = newSize</c>).
     /// </summary>
     public struct GrassBladeZone : IComponentData
     {
@@ -26,18 +29,25 @@ namespace Game.Core.Components
         /// <summary>Capsule axis: 0 = X, 1 = Y, 2 = Z.</summary>
         public byte Direction;
 
+        /// <summary>Collider center in mower-root local space.</summary>
+        public float3 Center;
+
+        /// <summary>Collider rotation in mower-root local space.</summary>
+        public quaternion Rotation;
+
         /// <summary>Size multiplier of the authored collider shape (initialized from authoring).</summary>
         public float Size;
 
-        public bool Contains(float2 point, float2 center, quaternion rotation)
+        public bool Contains(float2 point, float3 mowerPosition, quaternion mowerRotation)
         {
             float size = Size;
             if (size <= 0f)
                 return false;
 
-            float3 delta = new float3(point.x - center.x, 0f, point.y - center.y);
-            float3 local3 = math.mul(math.conjugate(rotation), delta);
-            float2 local = local3.xz;
+            float3 delta = new float3(point.x - mowerPosition.x, 0f, point.y - mowerPosition.z);
+            float3 rootLocal = math.mul(math.conjugate(mowerRotation), delta);
+            float3 zoneLocal = math.mul(math.conjugate(Rotation), rootLocal - Center);
+            float2 local = zoneLocal.xz;
 
             switch (Shape)
             {

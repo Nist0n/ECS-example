@@ -28,13 +28,17 @@ namespace Game.Core.Systems
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            var zone = SystemAPI.GetSingleton<GrassBladeZone>();
-            var player = SystemAPI.GetComponent<LocalTransform>(SystemAPI.GetSingletonEntity<PlayerTag>());
+            Entity playerEntity = SystemAPI.GetSingletonEntity<PlayerTag>();
+            var zoneLookup = SystemAPI.GetComponentLookup<GrassBladeZone>(true);
+            GrassBladeZone zone = zoneLookup.TryGetComponent(playerEntity, out var playerZone)
+                ? playerZone
+                : SystemAPI.GetSingleton<GrassBladeZone>();
+            var player = SystemAPI.GetComponent<LocalTransform>(playerEntity);
 
             var job = new GrassCutJob
             {
                 Zone = zone,
-                PlayerPosition = player.Position.xz,
+                PlayerPosition = player.Position,
                 PlayerRotation = player.Rotation,
                 IdleLookup = SystemAPI.GetComponentLookup<GrassIdle>(false),
                 FleeLookup = SystemAPI.GetComponentLookup<GrassFlee>(false),
@@ -49,7 +53,7 @@ namespace Game.Core.Systems
         public partial struct GrassCutJob : IJobEntity
         {
             public GrassBladeZone Zone;
-            public float2 PlayerPosition;
+            public float3 PlayerPosition;
             public quaternion PlayerRotation;
 
             public ComponentLookup<GrassIdle> IdleLookup;

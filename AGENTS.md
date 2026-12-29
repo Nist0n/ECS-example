@@ -67,9 +67,10 @@
 * `Assets/_Project/Scenes/Main.unity` — основная сцена: камера (`Main Camera` с
   `CameraRig`), свет, ссылка на SubScene `Field.unity`.
 * `Assets/_Project/Scenes/SubScenes/Field.unity` — плоскость земли (10×10, масштаб 8 → 80×80 м),
-  `PhysicsStep`, объект с `PrefabSpawnerAuthoring` (камни) и объект с `GrassSpawnerAuthoring`
-  (трава). Для среза травы пользователь сам добавляет объект-зону с коллайдером и
-  `GrassBladeZoneAuthoring` (инструкция — в `Assets/_Project/Docs/GrassSystem.md`).
+  `PhysicsStep`, объект с `PrefabSpawnerAuthoring` (камни), объект с `GrassSpawnerAuthoring`
+  (трава) и объект с `MowerSpawnerAuthoring` (префаб косилки; пользователь добавляет его сам —
+  см. `Assets/_Project/Docs/MowerSystem.md`). Зона среза травы вынесена в префаб косилки
+  (`GrassBladeZoneAuthoring` на дочернем объекте с выключенным коллайдером).
 * При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
   Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
   находит `Camera.main` и делает её ортографической, смотрит строго вниз (`Euler(90, 0, 0)`),
@@ -103,6 +104,13 @@
 | `PlayerIntent` | синглтон | ввод (Move, DashPressed) |
 | `MowerStats` | игрок | скорость/рывок (задел под улучшения) |
 | `DashState` | игрок | состояние рывка |
+| `MowerSpawner` | синглтон | префаб косилки, точка спавна, тюнинг движения/урона/анимаций (из `MowerSpawnerAuthoring`) |
+| `MowerIdle` / `MowerMove` / `MowerDamaged` / `MowerDead` | косилка | enableable-состояния (включено ровно одно) |
+| `MowerStateData` | косилка | `JustEntered` (точка входа состояния) и таймер `DamagedRemaining` |
+| `MowerHealth` | косилка | текущее/максимальное здоровье |
+| `MowerStateRequests` | косилка | флаги `Damage`/`Death` от `MowerDamageSystem` к системам состояний |
+| `MowerDamageRequest` | буфер косилки | запросы урона от любых систем (`MowerDamageSystem.RequestDamage`) |
+| `MowerStateEvent` | буфер косилки | события входа в состояние для `MowerStateFeedbackSystem` |
 | `Rock` | заспавненная сущность | радиус, скорость, точка спавна; маркер для лимита `MaxAlive` |
 | `GridObstacle` | препятствие | half-extent куба для сетки |
 | `ObstacleGridData` | синглтон | сетка `Blocked`, направления `Flow`, текущая клетка игрока |
@@ -121,7 +129,8 @@
 
 ```
 Initialization:  CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
-FixedStep:       InputGather → PlayerControl → FlowField → RockMove → PrefabSpawn
+FixedStep:       InputGather → MowerDamage → MowerIdle → MowerMove → MowerDamaged → MowerDead
+                 → MowerStateFeedback → FlowField → RockMove → PrefabSpawn
                  → GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead → Physics
 Simulation:      TransformSystemGroup → AnimationPlayer → ...
 Presentation:    CameraSystem → CameraRig (LateUpdate)
@@ -131,8 +140,15 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
 
 1. `CoreInitSystem` (`OrderFirst`) — создаёт синглтоны `RunState` (фаза `Playing`, seed RNG),
    `PlayerIntent`, `CameraRigState`.
-2. `MowerSpawnSystem` — создаёт кубик-косилку 1×1×1 (dynamic-тело, gravity 0, масса 1000,
-   `PhysicsVelocity`, `PlayerTag`, `MowerStats`, `DashState`) и рендер-компоненты.
+2. `MowerSpawnSystem` — инстанцирует префаб косилки, назначенный в `MowerSpawnerAuthoring`
+   (`MowerSpawner.Prefab`), и добавляет на корень геймплей: `PlayerTag`, `MowerStats`,
+   `DashState`, `MowerHealth`, `MowerStateRequests`, `MowerStateData`, буферы
+   `MowerDamageRequest`/`MowerStateEvent`, четыре состояния (включён `MowerIdle`),
+   `AnimationState` (стартовый клип покоя) и динамическое тело Unity Physics (BoxCollider
+   `ColliderSize`, gravity 0, масса 1000). Один раз готовит runtime-префаб: убирает
+   editor-only `EditorRenderData` и лишние физические компоненты с дочерних объектов
+   (например, запечённый MeshCollider скина). Без `MowerSpawner` в мире пишет предупреждение
+   и не спавнит; сам префаб/объекты сцены код не создаёт.
 3. `ObstacleSpawnSystem` — `UpdateAfter(MowerSpawn)` — расставляет 28 статических кубов-препятствий:
    * размер случайный 1.5–2.6 м, цвет коричневый, без теней;
    * между поверхностями препятствий зазор ≥ 2 м, вокруг спавна игрока свободная зона ≥ 10 м;
@@ -150,10 +166,28 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
 ### FixedStep (до `PhysicsSystemGroup`)
 
 1. `InputGatherSystem` — читает WASD/стрелки (Input System, fallback — legacy Input Manager),
-   нормализует вектор (диагональ = полная скорость) и пишет `PlayerIntent.Move`.
-2. `PlayerControlSystem` — читает `PlayerIntent` и `MowerStats`, пишет `PhysicsVelocity`
-   косилки: `Linear = (Move.x, 0, Move.y) * MoveSpeed`, поворачивает `LocalTransform`
-   в сторону движения; при отсутствии ввода скорость 0.
+   нормализует вектор (диагональ = полная скорость) и пишет `PlayerIntent.Move`; вне фазы
+   `Playing` обнуляет ввод.
+2. Машина состояний косилки (enableable-компоненты `MowerIdle`/`MowerMove`/`MowerDamaged`/
+   `MowerDead`, включён ровно один; подробно — `Assets/_Project/Docs/MowerSystem.md`):
+   * `MowerDamageSystem` (managed) — потребляет буфер `MowerDamageRequest`, списывает
+     `MowerHealth` и выставляет `MowerStateRequests.Damage` или `.Death`;
+   * `MowerIdleSystem` — скорость 0; ввод → `MowerMove`; запрос урона → `MowerDamaged`;
+     смерть → `MowerDead`; при входе просит клип `IdleClipID`;
+   * `MowerMoveSystem` — поворот на 8 направлений (`SnapTo8Directions`) с учётом
+     `ModelRotationOffset`, `PhysicsVelocity.Linear = dir * MowerStats.MoveSpeed`;
+     ввод → `MowerMove`, нет ввода → `MowerIdle`, урон/смерть → соответствующие состояния;
+     при входе просит клип `MoveClipID`;
+   * `MowerDamagedSystem` — скорость `MowerStats.MoveSpeed * DamageSlowMultiplier` (по
+     умолчанию 50%) в течение `DamageSlowDuration` (1 с), анимация движения; повторный урон
+     обновляет таймер и заново проходит точку входа; по истечении → `MowerMove` или `MowerIdle`;
+   * `MowerDeadSystem` — скорость 0, ввод игнорируется;
+   * `MowerStateFeedbackSystem` (managed) — читает `MowerStateEvent` и вызывает
+     `OnMowerStateEntered(MowerState)` — единая точка входа для звуков/эффектов/хуков; для
+     `Dead` ставит `RunState.Phase = RunPhase.RunEnded` (заглушка конца игры).
+   * Переходы делаются только переключением enableable-битов в Burst-джобах (однопоточный
+     `Schedule`); флаг входа и таймер лежат в отдельном `MowerStateData`, чтобы не было
+     aliasing `ComponentLookup` и `ref`-компонента одного типа.
 3. `FlowFieldSystem` — общий flow field (Dijkstra, 8 соседей) от клетки игрока.
    Пересчитывается **только** при смене клетки игрока.
 4. `PrefabSpawnSystem` — `UpdateBefore(PhysicsSystemGroup)` — раз в 1.4 с (первый через 1.5 с)
@@ -365,10 +399,12 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 
 ## Ввод и управление
 
-* `InputGatherSystem` (managed, FixedStep до `PlayerControlSystem`) читает клавиши и пишет
+* `InputGatherSystem` (managed, FixedStep до `MowerIdleSystem`) читает клавиши и пишет
   `PlayerIntent`; вне фазы `Playing` обнуляет ввод.
-* `PlayerControlSystem` (Burst job) переводит намерение в скорость косилки и поворачивает её
-  по направлению движения; инерции нет — при отпускании клавиш скорость сразу 0.
+* Движением косилки управляет машина состояний (`MowerIdleSystem`/`MowerMoveSystem`/
+  `MowerDamagedSystem`/`MowerDeadSystem`): поворот на 8 направлений, скорость из
+  `MowerStats.MoveSpeed` (в `Move`), половина скорости в `Damaged`, ноль в `Idle`/`Dead`;
+  инерции нет. Точка спавна и префаб — из `MowerSpawnerAuthoring` в `Field.unity`.
 
 ## Камера
 
