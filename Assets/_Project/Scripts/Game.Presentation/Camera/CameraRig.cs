@@ -1,8 +1,8 @@
+using Game.Core.Components;
 using Unity.Entities;
 using UnityEngine;
-using Game.Core.Components;
 
-namespace Game.Presentation.Camera
+namespace Game.Presentation._Project.Scripts.Game.Presentation.Camera
 {
     /// <summary>
     /// Applies the ECS <see cref="CameraRigState"/> to the Main Camera (orthographic, angled
@@ -22,9 +22,8 @@ namespace Game.Presentation.Camera
             m_Camera = UnityEngine.Camera.main;
             m_World = World.DefaultGameObjectInjectionWorld;
 
-            if (m_Camera != null)
+            if (m_Camera)
             {
-                m_Camera.orthographic = true;
                 m_Camera.clearFlags = CameraClearFlags.SolidColor;
                 m_Camera.backgroundColor = new Color(0.192f, 0.302f, 0.475f);
                 m_Camera.transform.rotation = Quaternion.Euler(CameraPitchDegrees, 0f, 0f);
@@ -32,18 +31,15 @@ namespace Game.Presentation.Camera
 
             if (m_World != null)
             {
-                m_Query = m_World.EntityManager.CreateEntityQuery(
-                    ComponentType.ReadOnly<CameraRigState>());
+                m_Query = m_World.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<CameraRigState>());
             }
         }
 
         void LateUpdate()
         {
-            if (m_Camera == null || m_World == null || !m_World.IsCreated || m_Query == null)
-                return;
+            if (!m_Camera || m_World == null || !m_World.IsCreated || m_Query == null) return;
 
-            if (m_Query.CalculateEntityCount() != 1)
-                return;
+            if (m_Query.CalculateEntityCount() != 1) return;
 
             var rigState = m_Query.GetSingleton<CameraRigState>();
             m_Camera.transform.position = new Vector3(rigState.Position.x, rigState.Position.y, rigState.Position.z);
