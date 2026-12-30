@@ -15,6 +15,7 @@ namespace Game.Core.Systems
     {
         const float CameraHeight = FieldSettings.CameraHeight;
         const float CameraZoom = FieldSettings.CameraZoom;
+        const float CameraPitchDegrees = FieldSettings.CameraPitchDegrees;
 
         public void OnCreate(ref SystemState state)
         {
@@ -29,9 +30,11 @@ namespace Game.Core.Systems
             var entity = SystemAPI.GetSingletonEntity<PlayerTag>();
             var transform = SystemAPI.GetComponent<LocalTransform>(entity);
             var cameraState = SystemAPI.GetSingletonRW<CameraRigState>();
+            // Pull the camera back along -Z so the angled view axis passes through the mower.
+            float backOffset = CameraHeight / math.tan(math.radians(CameraPitchDegrees));
             cameraState.ValueRW = new CameraRigState
             {
-                Position = new float3(transform.Position.x, CameraHeight, transform.Position.z),
+                Position = new float3(transform.Position.x, CameraHeight, transform.Position.z - backOffset),
                 Zoom = CameraZoom
             };
         }

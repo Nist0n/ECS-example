@@ -62,7 +62,8 @@ namespace Game.Core.Systems
             var camera = UnityEngine.Camera.main;
             float aspect = camera != null ? camera.aspect : 16f / 9f;
             float halfWidth = FieldSettings.CameraZoom * aspect;
-            float halfHeight = FieldSettings.CameraZoom;
+            float pitchRad = math.radians(FieldSettings.CameraPitchDegrees);
+            float halfHeight = FieldSettings.CameraZoom / math.max(math.sin(pitchRad), 0.1f);
             float minDistance = math.sqrt(halfWidth * halfWidth + halfHeight * halfHeight) + SpawnMargin;
             float limit = FieldSettings.HalfExtent - SpawnMargin;
             float2 playerXZ = playerPosition.xz;

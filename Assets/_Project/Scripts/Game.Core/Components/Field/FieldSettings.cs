@@ -19,11 +19,17 @@ namespace Game.Core.Components
         /// <summary>Placeholder rock radius (sphere).</summary>
         public const float RockRadius = 0.5f;
 
-        /// <summary>Orthographic half-height of the top-down camera.</summary>
+        /// <summary>Orthographic half-height of the angled camera.</summary>
         public const float CameraZoom = 12f;
 
         /// <summary>Camera height above the field.</summary>
         public const float CameraHeight = 20f;
+
+        /// <summary>
+        /// Downward pitch of the orthographic camera in degrees (90 = top-down, less = angled).
+        /// The camera is offset backwards along -Z so its view axis passes through the mower.
+        /// </summary>
+        public const float CameraPitchDegrees = 55f;
 
         /// <summary>Hard upper bound for live grass tufts on the field.</summary>
         public const int MaxGrassCount = 100000;

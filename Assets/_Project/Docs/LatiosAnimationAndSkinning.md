@@ -25,6 +25,8 @@ LatiosWorld + системы Kinemation / Mecanim V2
                 ├── PhysicsSystemGroup ───────────────────────► движение и столкновения
                 ├── AnimationPlayerSystem (Simulation, после TransformSystemGroup)
                 │       └── сэмплирует клип / инерционный переход в OptimizedSkeletonAspect
+                ├── ExposedSkeletonAnimationSystem (Simulation, до TransformSystemGroup)
+                │       └── сэмплирует клип exposed-скелета в LocalTransform костей
                 └── Entities Graphics + Lit/LatiosLit ────────► рисует уже скиннинговые вершины
 ```
 
@@ -119,6 +121,8 @@ Burst-метод для запроса перехода:
 
 ## 4. Проигрывание анимации
 
+### Optimized-скелеты (трава, камни): `AnimationPlayerSystem`
+
 Файл: `Assets/_Project/Scripts/Game.Core/System/Animation/AnimationPlayerSystem.cs`
 
 `AnimationPlayerSystem`:
@@ -127,13 +131,47 @@ Burst-метод для запроса перехода:
   чтобы к моменту сэмплирования `LocalToWorld` уже был актуален для новых и
   перемещённых сущностей;
 * `RequireForUpdate<AnimationClipsHolder>()`;
-* каждый кадр запускает Burst `IJobEntity` `AnimationPlayerJob` с `DeltaTime` и
-  передаёт зависимость дальше через `state.Dependency`.
+* каждый кадр запускает Burst `IJobEntity` `NonGrassAnimationJob` с `DeltaTime` и
+  передаёт зависимость дальше через `state.Dependency`; `GrassAnimationJob` обслуживает
+  траву (сэмплируется раз в 2 кадра и только для травинок внутри XZ-проекции камеры).
 
-`AnimationPlayerJob` для каждой подходящей сущности собирает `OptimizedSkeletonAspect`
+`NonGrassAnimationJob` для каждой подходящей сущности собирает `OptimizedSkeletonAspect`
 из `LocalToWorld`, `OptimizedSkeletonHierarchyBlobReference`, `OptimizedSkeletonState`,
 буферов `OptimizedBoneTransform`, `OptimizedBoneInertialBlendState`,
 `DependentSkinnedMesh`.
+
+### Exposed-скелеты (generic-риг, косилка): `ExposedSkeletonAnimationSystem`
+
+Файл: `Assets/_Project/Scripts/Game.Core/System/Animation/ExposedSkeletonAnimationSystem.cs`
+
+Если у `Animator` префаба `hasTransformHierarchy = true` (generic-риг, как у
+`Grasscutter`), Kinemation запекает **exposed skeleton** вместо optimized:
+
+* на корне скелета есть буфер `BoneReference` (сущности костей в порядке breadth-first,
+  дочерние `SkinnedMeshRenderer`/`Animator` исключены), `BoneIndex` и
+  `SkeletonRootTag`/`DependentSkinnedMesh`, но **нет** `OptimizedSkeletonState`,
+  `OptimizedBoneTransform` и т.п.;
+* кости — обычные дочерние сущности с `LocalTransform`, которым соответствуют индексы
+  `BoneIndex` (порядок совпадает с порядком костей в `SkeletonClipSetBlob`).
+
+`AnimationPlayerSystem` работает только с optimized-скелетами, поэтому для exposed
+добавлена отдельная система:
+
+* группа `SimulationSystemGroup`, `[UpdateBefore(typeof(TransformSystemGroup))]` —
+  skinning exposed-скелета читает `LocalToWorld` костей (в режиме
+  `LATIOS_TRANSFORMS_UNITY` это результат `TransformSystemGroup`), поэтому позу костей
+  нужно записать в `LocalTransform` до обновления трансформов;
+* Burst `IJobEntity` `ExposedSkeletonAnimationJob` с `[WithNone(typeof(OptimizedSkeletonState))]`
+  обрабатывает сущности с `AnimationClipsHolder`, `AnimationState`,
+  `AnimationTransition` и `BoneReference`;
+* вне перехода время `AnimationState.Time` увеличивается на `DeltaTime * Speed`, клип
+  сэмплируется в `NativeArray<TransformQvvs>` через
+  `clip.SamplePose(ref pose, clip.LoopToClipTime(time))`, после чего `position`/`rotation`/
+  `scale` пишутся в `LocalTransform` костей из `BoneReference` (кость 0 — корень скелета —
+  пропускается, чтобы сохранить спавн-трансформ/масштаб);
+* при активном `AnimationTransition` сэмплируются оба клипа (текущий и целевой), позы
+  смешиваются линейно/`slerp` по `Elapsed / Duration`; по завершении `AnimationState`
+  переключается на целевой клип, как в optimized-пути.
 
 ### Обычный режим (`transition.Active == 0`)
 
@@ -188,9 +226,10 @@ Baker превращает ссылку на prefab в `Entity` (`TransformUsage
 2. Если `Prefab == Entity.Null` или число сущностей с `Rock` уже `>= MaxAlive` — выход.
 3. Таймер: первый спавн через `1.5` с, далее интервал `1.4` с.
 4. Позиция игрока берётся из `LocalTransform` сущности с `PlayerTag`.
-5. Радиус кольца спавна: диагональ прямоугольника камеры плюс запас `3` м
-   (`sqrt(halfWidth² + halfHeight²) + 3`), где `halfWidth = CameraZoom * aspect`,
-   `halfHeight = CameraZoom`. Дополнительно кандидат проверяется, что он вне
+5. Радиус кольца спавна: диагональ XZ-проекции прямоугольника ортографической камеры плюс
+   запас `3` м (`sqrt(halfWidth² + halfHeight²) + 3`), где `halfWidth = CameraZoom * aspect`,
+   `halfHeight = CameraZoom / sin(CameraPitchDegrees)` (камера наклонена, поэтому её
+   видимая площадка на земле глубже по Z). Дополнительно кандидат проверяется, что он вне
    прямоугольника камеры (с запасом 1 м) и внутри поля с отступом 3 м.
 6. RNG берётся из `RunState.Rng`; до 64 попыток:
    * случайный угол и расстояние от игрока `minDistance + [0, 9)`;

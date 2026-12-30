@@ -11,10 +11,8 @@ namespace Game.Core.Systems
     /// animation requests and entry events. State transitions are performed in each state
     /// job: own state disabled via EnabledRefRW, target/sub-state tags toggled via lookups.
     /// </summary>
-    [BurstCompile]
     public static class MowerStateUtilities
     {
-        [BurstCompile]
         public static float2 SnapTo8Directions(float2 move)
         {
             float lengthSq = math.lengthsq(move);
@@ -28,7 +26,6 @@ namespace Game.Core.Systems
             return new float2(math.cos(snapped), math.sin(snapped));
         }
 
-        [BurstCompile]
         public static void RequestClip(
             Entity entity,
             int clipId,
@@ -51,7 +48,6 @@ namespace Game.Core.Systems
             transitions[entity] = transition;
         }
 
-        [BurstCompile]
         public static void EmitStateEntered(
             Entity entity,
             MowerState mowerState,
@@ -63,7 +59,6 @@ namespace Game.Core.Systems
             buffer.Add(new MowerStateEvent { State = mowerState });
         }
 
-        [BurstCompile]
         public static void ApplyFacing(
             ref LocalTransform transform,
             float2 snappedDirection,
@@ -77,7 +72,6 @@ namespace Game.Core.Systems
             transform.Rotation = math.mul(facing, visualRotationOffset);
         }
 
-        [BurstCompile]
         public static void MarkEntered(ref MowerStateData data, float damagedRemaining = 0f)
         {
             data.JustEntered = 1;

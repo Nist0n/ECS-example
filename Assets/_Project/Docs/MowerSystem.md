@@ -13,8 +13,11 @@
    * `maxHealth`, `damageSlowMultiplier` (0.5 = −50% скорости), `damageSlowDuration` (1 сек);
    * `idleClipId` (0), `moveClipId` (1), `transitionDuration` — индексы клипов в
      `AnimationClipsAuthoring` префаба и длительность перехода;
-   * `visualScale` — общий масштаб корня косилки (визуал + зона среза), по умолчанию 0.4:
-     исходная модель Kart в FBX имеет масштаб ~24.38 и длину ~2.7 м, в 0.4 это ~1.1 м;
+   * `visualScale` — общий равномерный масштаб корня косилки (визуал + зона среза). Корень
+     сцены масштабируется целиком, поэтому модель сохраняет свои пропорции. Подберите
+     значение в инспекторе так, чтобы визуал примерно соответствовал физическому боксу
+     `colliderSize` (ориентир для текущего `Grasscutter.prefab`: около `0.1–0.4`; слишком
+     маленькое значение, например `0.001`, делает косилку невидимой);
    * `visualRotationOffsetEuler` — доворот корня, если «перед» модели не +Z. Для этой модели
      перед вдоль −X, поэтому по умолчанию `(0, 90, 0)`;
    * `colliderSize` — размер динамического BoxCollider в мировых метрах (1,1,1). Коллайдер
@@ -22,28 +25,33 @@
 4. Без `MowerSpawnerAuthoring` в мире не будет синглтона `MowerSpawner`, косилка не
    заспавнится, в консоли появится предупреждение.
 
-### Важно: скелет модели в префабе (ошибка Kinemation)
+### Важно: материал на скиннинговом меше (ошибка Kinemation)
 
 Модель `2IGP22_D_DeLogi_Gust_Kart.fbx` — **скиннинговая**: у неё есть иерархия костей
 `r_kart/b_root/...` и два клипа (`r_kart|`, `r_kart|riding`), которые анимируют кости.
-В текущем `Grasscutter.prefab` лежит только дочерний `Kart` со `SkinnedMeshRenderer`, а
-костей/`Animator`-иерархии под ним нет (`m_Bones: []`). Поэтому Kinemation не может собрать
-`MeshDeformDataBlob` и пишет в консоль:
+В `Grasscutter.prefab` скелет уже есть (у `SkinnedMeshRenderer` объекта `Kart` заполнены
+`m_Bones` — 8 костей — и `m_Avatar` из FBX), поэтому пересобирать префаб из FBX не нужно.
+Причина ошибки
 
 ```
 Kinemation failed to bake a mesh deform data blob for Kart. No deform features were enabled.
 ```
 
-Из-за этого меш рендерится без скиннинга/в неправильной позе. Как исправить (в редакторе,
-кодом префабы не меняются):
-* пересоберите `Grasscutter.prefab` из корня FBX `2IGP22_D_DeLogi_Gust_Kart` (перетащите
-  корневой объект FBX в сцену и сделайте из него префаб) — тогда в префабе будут все кости,
-  `Animator` с Avatar и `SkinnedMeshRenderer`;
-* на корень префаба добавьте `AnimationClipsAuthoring` (те же 2 клипа), `AnimationStateAuthoring`,
-  `AnimationTransitionAuthoring`;
-* дочерним объектом добавьте `GrassBladeZone` с выключенным `BoxCollider` (size `0.59, 0.31, 1.51`)
-  и `GrassBladeZoneAuthoring`;
-* `MowerSpawnerAuthoring.prefab` должен указывать на новый префаб.
+— материал на `SkinnedMeshRenderer` объекта `Kart`. Kinemation включает деформации только
+для материалов, у которых есть Latios-свойства скиннинга (`_latiosCurrentVertexSkinningMatrixBase`
+и т.п.). Сейчас это `Assets/_Project/Art/Shaders/LatiosLit.mat` и
+`Assets/_Project/Art/Shaders/LatiosGrassCutter.mat` (оба на шейдере `Lit/LatiosLit`,
+`LatiosLit.shadergraph`; у второго настроены текстуры/цвет). Обычные URP Lit-материалы
+(`Grasscutter.mat` и т.п.) этих свойств не имеют.
+
+Как исправить (в редакторе, кодом префабы не меняются):
+* откройте `Grasscutter.prefab`, выберите объект `Kart` (SkinnedMeshRenderer) и назначьте
+  ему `LatiosLit.mat` (guid `320a78d6347b76c449aa7a6b24c955b8`) или
+  `LatiosGrassCutter.mat` — оба поддерживают скиннинг Kinemation;
+* если нужны другие текстуры/цвет — используйте `LatiosGrassCutter.mat` или продублируйте
+  `LatiosLit.mat` и меняйте параметры на основе шейдера `Lit/LatiosLit`, а не подменяйте шейдер;
+* `GrassBladeZone` (выключенный `BoxCollider`, size `0.59, 0.31, 1.51`, и
+  `GrassBladeZoneAuthoring`) остаётся дочерним объектом префаба.
 
 ### Зона среза на префабе
 
@@ -99,6 +107,12 @@ runtime-префаб (убирает editor-only `EditorRenderData`, лишню�
 (стартовый клип покоя) и динамическое тело Unity Physics (коробка `colliderSize` в мировых
 метрах, центр приподнят над землёй, масса 1000, гравитация 0). Сам префаб и объекты сцены код
 не создаёт и не изменяет.
+
+У префаба `Grasscutter` generic-риг (`Animator` с иерархией трансформов), поэтому Kinemation
+запекает его как **exposed skeleton**. Такие скелеты анимирует
+`ExposedSkeletonAnimationSystem` (подробности — в `LatiosAnimationAndSkinning.md`), он
+сэмплирует клипы в `LocalTransform` костей до `TransformSystemGroup`, так что скиннинг и
+анимация работают с материалом `LatiosLit`.
 
 ## Оптимизация
 

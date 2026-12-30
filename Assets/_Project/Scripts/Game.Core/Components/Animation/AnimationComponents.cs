@@ -46,14 +46,12 @@ namespace Game.Core.Components
         public float Duration;
     }
 
-    [BurstCompile]
     public static class AnimationUtilities
     {
         /// <summary>
         /// Requests a smooth transition to another clip. Safe to call every frame; duplicate
         /// requests for the already-active or current clip are ignored.
         /// </summary>
-        [BurstCompile]
         public static void StartAnimationTransition(in TransitionInfo transitionInfo, in AnimationState currentState, ref AnimationTransition transition)
         {
             if ((transition.Active == 0) && (transitionInfo.TargetClipID == currentState.CurrentClipID))

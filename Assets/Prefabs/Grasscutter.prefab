@@ -254,7 +254,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 2.5, y: 2.5, z: 2.5}
+  m_LocalScale: {x: 1.114, y: 1.114, z: 1.114}
   m_ConstrainProportionsScale: 1
   m_Children:
   - {fileID: 6391965488182394162}
@@ -412,7 +412,7 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 553664dbcc6252447bedb39ed504e2ba, type: 2}
+  - {fileID: 2100000, guid: b4f08e34d99d727458b73132c818a2ec, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -450,7 +450,7 @@ SkinnedMeshRenderer:
   - {fileID: 139912861574727958}
   - {fileID: 1795590830161493098}
   m_BlendShapeWeights: []
-  m_RootBone: {fileID: 4941872694444510168}
+  m_RootBone: {fileID: 723419960948644099}
   m_AABB:
     m_Center: {x: -0.009628428, y: 0.027183179, z: 0.00042265095}
     m_Extent: {x: 0.056226566, y: 0.033333197, z: 0.033742636}

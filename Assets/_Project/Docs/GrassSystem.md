@@ -56,7 +56,7 @@
 | Состояние | Система (FixedStep) | Поведение |
 |---|---|---|
 | `GrassIdle` | `GrassIdleSystem` | стоит; если косилка ближе `fleeRadius` → включает `GrassFlee`, выключает `GrassIdle`, просит переход на `fleeClipId` |
-| `GrassFlee` | `GrassFleeSystem` | бежит от косилки, обходя `ObstacleGridData.Blocked` (прямо → скольжение по X/Z → тангенс); дальше `fleeRadius + fleeExitMargin` → `GrassIdle` и переход на `idleClipId` |
+| `GrassFlee` | `GrassFleeSystem` | бежит от косилки (и поворачивается «лицом» от неё по направлению убегания), обходя `ObstacleGridData.Blocked` (прямо → скольжение по X/Z → тангенс); дальше `fleeRadius + fleeExitMargin` → `GrassIdle` и переход на `idleClipId` |
 | `GrassDead` | `GrassDeadSystem` | в том же кадре учитывается в `GrassCutStats` и сущность уничтожается (травинка исчезает) |
 
 Перевод в `GrassDead` делает `GrassCutSystem`: любая живая травинка, попавшая в

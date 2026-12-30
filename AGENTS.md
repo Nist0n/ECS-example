@@ -41,7 +41,8 @@
 * Никаких кастомных групп систем. Используются только встроенные группы:
   * `InitializationSystemGroup` — однократная инициализация и генерация поля;
   * `FixedStepSimulationSystemGroup` — вся игровая логика и физика (60 Гц);
-  * `SimulationSystemGroup` (встроенный `TransformSystemGroup` → `AnimationPlayerSystem`);
+  * `SimulationSystemGroup` (встроенный `TransformSystemGroup` → `AnimationPlayerSystem`;
+    `ExposedSkeletonAnimationSystem` идёт до `TransformSystemGroup`);
   * `PresentationSystemGroup` — камера.
 * Порядок систем задаётся явно через `[UpdateBefore]` / `[UpdateAfter]` внутри встроенных групп.
 * Вся логика до физики стоит с `[UpdateBefore(typeof(PhysicsSystemGroup))]`.
@@ -73,12 +74,14 @@
   (`GrassBladeZoneAuthoring` на дочернем объекте с выключенным коллайдером).
 * При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
   Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
-  находит `Camera.main` и делает её ортографической, смотрит строго вниз (`Euler(90, 0, 0)`),
-  задаёт фон и кэширует query на `CameraRigState`.
+  находит `Camera.main`, делает её ортографической, наклоняет вниз на
+  `CameraPitchDegrees` (`Euler(55, 0, 0)`, не строго вниз), задаёт фон и кэширует query
+  на `CameraRigState`.
 * Первый кадр: `InitializationSystemGroup` последовательно выполняет
   `CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild`.
-  Далее каждый FixedStep (60 Гц) идёт игровой цикл, в Simulation после трансформов
-  сэмплируются анимации, а в Presentation обновляется камера.
+  Далее каждый FixedStep (60 Гц) идёт игровой цикл, в Simulation до трансформов
+  сэмплируются exposed-скелеты, после трансформов — optimized-анимации, а в Presentation
+  обновляется камера.
 * Подробное описание анимации, спавна префаба и Latios-шейдера —
   `Assets/_Project/Docs/LatiosAnimationAndSkinning.md`.
 
@@ -94,6 +97,7 @@
 | `RockRadius` | 0.5 | радиус камня-заглушки |
 | `CameraZoom` | 12 | ортографический half-size камеры |
 | `CameraHeight` | 20 | высота камеры над полем |
+| `CameraPitchDegrees` | 55 | наклон камеры вниз (90 = строго сверху) |
 
 ## Компоненты
 
@@ -208,8 +212,11 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
 ### Presentation
 
 `CameraSystem` — читает `LocalTransform` косилки и пишет `CameraRigState`
-(`Position = (player.x, CameraHeight, player.z)`, `Zoom = CameraZoom`).
-`CameraRig.LateUpdate()` применяет состояние к `UnityEngine.Camera` (позиция, orthographicSize).
+(`Position = (player.x, CameraHeight, player.z - CameraHeight / tan(CameraPitchDegrees))`,
+`Zoom = CameraZoom`) — камера отодвинута назад по −Z, чтобы наклонённая ось взгляда
+проходила через косилку.
+`CameraRig.LateUpdate()` применяет состояние к `UnityEngine.Camera` (позиция, orthographicSize,
+поворот `Euler(CameraPitchDegrees, 0, 0)`).
 
 ## Анимация, скиннинг и шейдер (Latios Kinemation + Mecanim V2)
 
@@ -230,10 +237,17 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
   * `SkinnedMeshRenderer` с материалом `Assets/_Project/Art/Shaders/LatiosLit.mat`.
 * **Runtime** (`Game.Core`):
   * `AnimationPlayerSystem` (`SimulationSystemGroup`, `UpdateAfter(TransformSystemGroup)`,
-    Burst `AnimationPlayerJob`) сэмплирует текущий клип через `OptimizedSkeletonAspect`,
-    `clip.SamplePose`, `skeleton.EndSamplingAndSync()`; при активном переходе —
-    `StartNewInertialBlend` / `InertialBlend`, по завершении `AnimationState` переключается
-    на целевой клип. Запрос перехода — `AnimationUtilities.StartAnimationTransition`.
+    Burst `NonGrassAnimationJob` / `GrassAnimationJob`) сэмплирует текущий клип через
+    `OptimizedSkeletonAspect`, `clip.SamplePose`, `skeleton.EndSamplingAndSync()`; при
+    активном переходе — `StartNewInertialBlend` / `InertialBlend`, по завершении
+    `AnimationState` переключается на целевой клип. Запрос перехода —
+    `AnimationUtilities.StartAnimationTransition`.
+  * `ExposedSkeletonAnimationSystem` (`SimulationSystemGroup`,
+    `UpdateBefore(TransformSystemGroup)`) обслуживает generic-риги (косилка, exposed
+    skeleton без `OptimizedSkeletonState`): сэмплирует `SkeletonClipSetBlob` в
+    `NativeArray<TransformQvvs>` и пишет позы в `LocalTransform` костей из `BoneReference`
+    (кость 0 — корень — пропускается), поддерживает смешивание клипов при переходе.
+    Skin­ning Kinemation читает `LocalToWorld` костей, поэтому система идёт до трансформов.
   * `PrefabSpawnSystem` (`FixedStep`, до физики) инстанцирует `PrefabSpawner.Prefab` из
     синглтона, добавляет `Rock` и недостающую физику; `PrefabSpawner` запекается из
     `PrefabSpawnerAuthoring` в `Field.unity`.
@@ -380,7 +394,8 @@ Dijkstra с весами 10/14 даёт действительно кратча�
   состояние своя система, её запрос матчит только сущности с включённым компонентом:
   * `GrassIdleSystem` — если косилка ближе `FleeRadius`, выключает `GrassIdle`, включает
     `GrassFlee` и просит анимационный переход на `FleeClipID`;
-  * `GrassFleeSystem` — двигает травинку от косилки, обходя blocked-клетки (скольжение по грани,
+  * `GrassFleeSystem` — двигает травинку от косилки и поворачивает её «лицом» от косилки
+    (`LookRotationSafe` по направлению убегания), обходя blocked-клетки (скольжение по грани,
     затем тангенциальное направление); при удалении дальше `FleeRadius + FleeExitMargin`
     возвращает `GrassIdle` и просит переход на `IdleClipID`;
   * `GrassDeadSystem` — считает мёртвых травинок, добавляет `TotalCut` и
@@ -409,6 +424,6 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 ## Камера
 
 * `CameraSystem` (ECS, Presentation) каждый кадр копирует XZ позиции косилки в `CameraRigState`
-  и ставит `CameraHeight`/`CameraZoom`.
+  (со сдвигом назад по −Z под наклон) и ставит `CameraHeight`/`CameraZoom`.
 * `CameraRig` (MonoBehaviour, `LateUpdate`) применяет состояние к `Camera.main`; так как
   камера — обычный Unity-объект, она не может быть чисто ECS-сущностью без моста.

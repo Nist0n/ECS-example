@@ -18,6 +18,10 @@ namespace Game.Core.Systems
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     public partial struct GrassIdleSystem : ISystem
     {
+        const int ScanStride = 2;
+
+        int m_Step;
+
         public void OnCreate(ref SystemState state)
         {
             state.RequireForUpdate<Grass>();
@@ -28,6 +32,9 @@ namespace Game.Core.Systems
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            if ((m_Step++ % ScanStride) != 0)
+                return;
+
             var spawner = SystemAPI.GetSingleton<GrassSpawner>();
             var playerPosition = SystemAPI.GetComponent<LocalTransform>(
                 SystemAPI.GetSingletonEntity<PlayerTag>()).Position;

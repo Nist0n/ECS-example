@@ -98,6 +98,10 @@ namespace Game.Core.Systems
                     ? away * math.rsqrt(distanceSq)
                     : new float2(1f, 0f);
 
+                // Turn the tuft so it faces away from the mower while fleeing.
+                transform.Rotation = quaternion.LookRotationSafe(
+                    new float3(direction.x, 0f, direction.y), math.up());
+
                 float step = grass.Speed * DeltaTime;
                 if (step <= 0f)
                     return;

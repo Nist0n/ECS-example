@@ -5,13 +5,13 @@ using Game.Core.Components;
 namespace Game.Presentation.Camera
 {
     /// <summary>
-    /// Applies the ECS <see cref="CameraRigState"/> to the Main Camera (orthographic top-down).
-    /// The camera is a Unity engine object - it cannot be driven from pure ECS.
+    /// Applies the ECS <see cref="CameraRigState"/> to the Main Camera (orthographic, angled
+    /// downward). The camera is a Unity engine object - it cannot be driven from pure ECS.
     /// </summary>
     public class CameraRig : MonoBehaviour
     {
-        /// <summary>Pitch that makes the camera look straight down (top-down).</summary>
-        const float TopDownPitch = 90f;
+        /// <summary>Downward pitch of the angled orthographic view (90 = top-down).</summary>
+        const float CameraPitchDegrees = FieldSettings.CameraPitchDegrees;
 
         UnityEngine.Camera m_Camera;
         World m_World;
@@ -27,7 +27,7 @@ namespace Game.Presentation.Camera
                 m_Camera.orthographic = true;
                 m_Camera.clearFlags = CameraClearFlags.SolidColor;
                 m_Camera.backgroundColor = new Color(0.192f, 0.302f, 0.475f);
-                m_Camera.transform.rotation = Quaternion.Euler(TopDownPitch, 0f, 0f);
+                m_Camera.transform.rotation = Quaternion.Euler(CameraPitchDegrees, 0f, 0f);
             }
 
             if (m_World != null)
@@ -48,7 +48,7 @@ namespace Game.Presentation.Camera
             var rigState = m_Query.GetSingleton<CameraRigState>();
             m_Camera.transform.position = new Vector3(rigState.Position.x, rigState.Position.y, rigState.Position.z);
             m_Camera.orthographicSize = rigState.Zoom;
-            m_Camera.transform.rotation = Quaternion.Euler(TopDownPitch, 0f, 0f);
+            m_Camera.transform.rotation = Quaternion.Euler(CameraPitchDegrees, 0f, 0f);
         }
     }
 }
