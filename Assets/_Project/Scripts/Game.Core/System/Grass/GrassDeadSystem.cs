@@ -19,6 +19,7 @@ namespace Game.Core.Systems
 
         public void OnCreate(ref SystemState state)
         {
+            state.RequireForUpdate<RunState>();
             state.RequireForUpdate<GrassCutStats>();
             state.RequireForUpdate<GrassSpawner>();
 
@@ -31,6 +32,9 @@ namespace Game.Core.Systems
         {
             // Finish the jobs that may have enabled GrassDead earlier in this step.
             state.Dependency.Complete();
+
+            if (SystemAPI.GetSingleton<RunState>().Phase != RunPhase.Playing)
+                return;
 
             int deadCount = m_DeadQuery.CalculateEntityCount();
             if (deadCount == 0)

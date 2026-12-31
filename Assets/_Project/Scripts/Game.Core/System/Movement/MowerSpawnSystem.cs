@@ -21,6 +21,7 @@ namespace Game.Core.Systems
     {
         bool m_Done;
         bool m_Prepared;
+        int m_LastGeneration;
         bool m_WarnedMissingSpawner;
         bool m_WarnedMissingPrefab;
         ComponentType m_EditorRenderDataType;
@@ -28,6 +29,7 @@ namespace Game.Core.Systems
 
         public void OnCreate(ref SystemState state)
         {
+            m_LastGeneration = int.MinValue;
             m_HasEditorRenderDataType = TryFindEditorRenderDataType(out Type editorRenderDataType);
             if (m_HasEditorRenderDataType)
                 m_EditorRenderDataType = new ComponentType(editorRenderDataType);
@@ -48,6 +50,18 @@ namespace Game.Core.Systems
 
         public void OnUpdate(ref SystemState state)
         {
+            if (!SystemAPI.TryGetSingleton<RunState>(out RunState runState) ||
+                runState.Phase != RunPhase.Playing)
+                return;
+
+            // GameFlowSystem bumps Generation after destroying the old run. Drop the per-run
+            // "already spawned" flag while keeping the once-per-world prefab preparation.
+            if (runState.Generation != m_LastGeneration)
+            {
+                m_LastGeneration = runState.Generation;
+                m_Done = false;
+            }
+
             if (m_Done)
                 return;
 
@@ -92,6 +106,8 @@ namespace Game.Core.Systems
 
             Entity mower = em.Instantiate(spawner.Prefab);
             SetupMower(em, mower, in spawner);
+            if (!em.HasComponent<RunScoped>(mower))
+                em.AddComponentData(mower, new RunScoped());
             m_Done = true;
         }
 

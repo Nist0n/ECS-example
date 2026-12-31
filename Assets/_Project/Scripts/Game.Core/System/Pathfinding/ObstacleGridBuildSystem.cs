@@ -18,13 +18,23 @@ namespace Game.Core.Systems
     {
         NativeArray<byte> m_Blocked;
         NativeArray<byte> m_Flow;
-        bool m_Built;
+        int m_LastGeneration;
+
+        public void OnCreate(ref SystemState state)
+        {
+            m_LastGeneration = int.MinValue;
+        }
 
         public void OnUpdate(ref SystemState state)
         {
-            if (m_Built)
+            if (!SystemAPI.TryGetSingleton<RunState>(out RunState runState) ||
+                runState.Phase != RunPhase.Playing)
                 return;
-            m_Built = true;
+
+            // Rebuild once per run generation. The native arrays are owned by this system and
+            // are reused across resets; only the singleton data/flow is recomputed.
+            if (runState.Generation == m_LastGeneration)
+                return;
 
             int cellsPerAxis = math.max(1, (int)math.round(2f * FieldSettings.HalfExtent / FieldSettings.CellSize));
             var size = new int2(cellsPerAxis, cellsPerAxis);
@@ -32,8 +42,19 @@ namespace Game.Core.Systems
             float cell = FieldSettings.CellSize;
             var origin = new float2(-FieldSettings.HalfExtent, -FieldSettings.HalfExtent);
 
-            m_Blocked = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
-            m_Flow = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            if (!m_Blocked.IsCreated || m_Blocked.Length != count)
+            {
+                if (m_Blocked.IsCreated) m_Blocked.Dispose();
+                if (m_Flow.IsCreated) m_Flow.Dispose();
+                m_Blocked = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+                m_Flow = new NativeArray<byte>(count, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            }
+            else
+            {
+                // A new run may have a different obstacle layout: clear the previous blocked map.
+                for (int i = 0; i < count; i++)
+                    m_Blocked[i] = 0;
+            }
 
             // Field border is impassable so the flow field never routes rocks off the ground.
             for (int z = 0; z < size.y; z++)
@@ -84,8 +105,7 @@ namespace Game.Core.Systems
             for (int i = 0; i < count; i++)
                 m_Flow[i] = 255;
 
-            var gridEntity = state.EntityManager.CreateEntity();
-            state.EntityManager.AddComponentData(gridEntity, new ObstacleGridData
+            var gridData = new ObstacleGridData
             {
                 Size = size,
                 CellSize = cell,
@@ -94,7 +114,19 @@ namespace Game.Core.Systems
                 Flow = m_Flow,
                 PlayerCell = new int2(-9999, -9999),
                 FlowValid = 0
-            });
+            };
+
+            if (SystemAPI.TryGetSingletonEntity<ObstacleGridData>(out Entity gridEntity))
+            {
+                state.EntityManager.SetComponentData(gridEntity, gridData);
+            }
+            else
+            {
+                gridEntity = state.EntityManager.CreateEntity();
+                state.EntityManager.AddComponentData(gridEntity, gridData);
+            }
+
+            m_LastGeneration = runState.Generation;
         }
 
         public void OnDestroy(ref SystemState state)

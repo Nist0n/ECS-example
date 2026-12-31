@@ -38,6 +38,7 @@ namespace Game.Core.Systems
 
         public void OnCreate(ref SystemState state)
         {
+            state.RequireForUpdate<RunState>();
             state.RequireForUpdate<ObstacleGridData>();
             state.RequireForUpdate<PlayerTag>();
             state.RequireForUpdate<LocalTransform>();
@@ -46,6 +47,9 @@ namespace Game.Core.Systems
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            if (SystemAPI.GetSingleton<RunState>().Phase != RunPhase.Playing)
+                return;
+
             var grid = SystemAPI.GetSingletonRW<ObstacleGridData>();
             var playerPosition = SystemAPI.GetComponent<LocalTransform>(
                 SystemAPI.GetSingletonEntity<PlayerTag>()).Position;

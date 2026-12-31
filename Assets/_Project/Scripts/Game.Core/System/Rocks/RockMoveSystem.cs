@@ -11,41 +11,38 @@ namespace Game.Core.Systems
     /// <summary>
     /// FixedStep, before physics, after <see cref="FlowFieldSystem"/>. Converts each rock's flow
     /// field direction into a <see cref="PhysicsVelocity"/> aimed at the centre of the next cell.
-    /// Steering cell-centre to cell-centre keeps the rock inside the free corridor.
+    /// Steering cell-centre to cell-centre keeps the rock inside the free corridor. Rocks do not
+    /// stop in front of the mower: they keep moving until <see cref="RockContactSystem"/> detects
+    /// contact and <see cref="RockLifecycleSystem"/> removes them.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     [UpdateAfter(typeof(FlowFieldSystem))]
     public partial struct RockMoveSystem : ISystem
     {
-        /// <summary>Rocks halt at this XZ distance so they ring the mower instead of climbing onto it.</summary>
-        const float StopDistance = 2.2f;
-
         public void OnCreate(ref SystemState state)
         {
+            state.RequireForUpdate<RunState>();
             state.RequireForUpdate<ObstacleGridData>();
-            state.RequireForUpdate<PlayerTag>();
             state.RequireForUpdate<Rock>();
         }
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            if (SystemAPI.GetSingleton<RunState>().Phase != RunPhase.Playing)
+                return;
+
             var grid = SystemAPI.GetSingleton<ObstacleGridData>();
             if (grid.FlowValid == 0)
                 return;
-
-            var playerPosition = SystemAPI.GetComponent<LocalTransform>(
-                SystemAPI.GetSingletonEntity<PlayerTag>()).Position;
 
             var job = new RockMoveJob
             {
                 Flow = grid.Flow.AsReadOnly(),
                 Size = grid.Size,
                 Origin = grid.Origin,
-                CellSize = grid.CellSize,
-                PlayerPosition = playerPosition,
-                StopDistance = StopDistance
+                CellSize = grid.CellSize
             };
 
             state.Dependency = job.Schedule(state.Dependency);
@@ -60,19 +57,10 @@ namespace Game.Core.Systems
             public int2 Size;
             public float2 Origin;
             public float CellSize;
-            public float3 PlayerPosition;
-            public float StopDistance;
 
             void Execute(in Rock rock, in LocalTransform transform, ref PhysicsVelocity velocity)
             {
                 float2 position = transform.Position.xz;
-
-                if (math.distance(position, PlayerPosition.xz) < StopDistance)
-                {
-                    velocity.Linear = float3.zero;
-                    velocity.Angular = float3.zero;
-                    return;
-                }
 
                 int2 cell = ToCell(position);
                 byte code = Flow[cell.y * Size.x + cell.x];

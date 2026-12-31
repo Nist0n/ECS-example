@@ -3,7 +3,8 @@
     "rootNamespace": "Game.UI",
     "references": [
         "Game.Core",
-        "Unity.Entities"
+        "Unity.Entities",
+        "Unity.Collections"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

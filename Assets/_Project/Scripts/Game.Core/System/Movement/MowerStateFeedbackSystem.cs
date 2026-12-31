@@ -30,22 +30,9 @@ namespace Game.Core.Systems
             if (events.Length == 0)
                 return;
 
-            bool enteredDead = false;
             for (int i = 0; i < events.Length; i++)
-            {
-                MowerState entered = events[i].State;
-                if (entered == MowerState.Dead)
-                    enteredDead = true;
-                OnMowerStateEntered(entered);
-            }
+                OnMowerStateEntered(events[i].State);
             events.Clear();
-
-            if (enteredDead && SystemAPI.TryGetSingletonRW<RunState>(out var runState))
-            {
-                // Stub game end: stop the run. Future systems can react to RunPhase.RunEnded
-                // (game over screen, stats, etc.).
-                runState.ValueRW.Phase = RunPhase.RunEnded;
-            }
         }
 
         /// <summary>

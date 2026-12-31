@@ -26,6 +26,7 @@ namespace Game.Core.Systems
 
         public void OnCreate(ref SystemState state)
         {
+            state.RequireForUpdate<RunState>();
             state.RequireForUpdate<Grass>();
             state.RequireForUpdate<GrassBladeZone>();
             state.RequireForUpdate<PlayerTag>();
@@ -34,6 +35,9 @@ namespace Game.Core.Systems
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            if (SystemAPI.GetSingleton<RunState>().Phase != RunPhase.Playing)
+                return;
+
             if ((m_Step++ % ScanStride) != 0)
                 return;
 

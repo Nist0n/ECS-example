@@ -20,7 +20,7 @@ LatiosWorld + системы Kinemation / Mecanim V2
         │
         └── Runtime
                 ├── Префаб лежит в Field.unity через PrefabSpawnerAuthoring
-                ├── PrefabSpawnSystem (FixedStep, до физики) ─► Instantiate + физика + Rock
+                ├── RockLifecycleSystem (FixedStep, до физики) ─► Instantiate + физика + Rock
                 ├── RockMoveSystem ───────────────────────────► скорость по Flow
                 ├── PhysicsSystemGroup ───────────────────────► движение и столкновения
                 ├── AnimationPlayerSystem (Simulation, после TransformSystemGroup)
@@ -213,12 +213,13 @@ Baker превращает ссылку на prefab в `Entity` (`TransformUsage
 синглтон `PrefabSpawner` (`Game.Core.Components.PrefabSpawner`). Если `prefab` не
 назначен, baker пишет предупреждение и компонент не создаётся.
 
-### `PrefabSpawnSystem`
+### `RockLifecycleSystem`
 
-Файл: `Assets/_Project/Scripts/Game.Core/System/Rocks/PrefabSpawnSystem.cs`
+Файл: `Assets/_Project/Scripts/Game.Core/System/Rocks/RockLifecycleSystem.cs`
 Группа `FixedStepSimulationSystemGroup`, `[UpdateBefore(typeof(PhysicsSystemGroup))]`.
 
 Требует синглтоны `RunState`, `PlayerTag`, `ObstacleGridData`, `PrefabSpawner`.
+(`RockContactSystem` перед ней требует `RunState`, `Rock`, `PlayerTag`, `MowerSpawner`.)
 
 Алгоритм:
 

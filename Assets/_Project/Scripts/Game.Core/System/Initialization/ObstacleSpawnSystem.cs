@@ -24,12 +24,18 @@ namespace Game.Core.Systems
 
         public void OnUpdate(ref SystemState state)
         {
+            if (!SystemAPI.TryGetSingleton<RunState>(out RunState runState) ||
+                runState.Phase != RunPhase.Playing)
+                return;
+
             var obstacles = SystemAPI.QueryBuilder().WithAll<GridObstacle>().Build();
             if (!obstacles.IsEmptyIgnoreFilter)
                 return;
 
             var em = state.EntityManager;
-            var rng = new Random(0x0B57AC1Eu);
+            // Use the per-run RNG (re-seeded from UnityEngine.Random on every reset) so each
+            // run gets a different obstacle layout; the layout stays deterministic within a run.
+            var rng = runState.Rng;
 
             var centers = new List<float2>(ObstacleCount);
             var halfExtents = new List<float>(ObstacleCount);
@@ -85,6 +91,7 @@ namespace Game.Core.Systems
 
                 em.AddComponentData(entity, transform);
                 em.AddComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
+                em.AddComponentData(entity, new RunScoped());
                 em.AddComponentData(entity, new GridObstacle { HalfExtent = half });
                 em.AddSharedComponent(entity, new PhysicsWorldIndex(0));
 
@@ -101,6 +108,9 @@ namespace Game.Core.Systems
                 RenderMeshUtility.AddComponents(entity, em, description, renderMeshArray,
                     MaterialMeshInfo.FromRenderMeshArrayIndices(0, 0));
             }
+
+            runState.Rng = rng;
+            SystemAPI.GetSingletonRW<RunState>().ValueRW = runState;
         }
     }
 }

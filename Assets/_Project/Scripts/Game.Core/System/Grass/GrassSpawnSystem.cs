@@ -203,6 +203,9 @@ namespace Game.Core.Systems
                 if (entityManager.HasComponent<LocalToWorld>(entity))
                     entityManager.SetComponentData(entity, new LocalToWorld { Value = transform.ToMatrix() });
 
+                if (!entityManager.HasComponent<RunScoped>(entity))
+                    entityManager.AddComponentData(entity, new RunScoped());
+
                 entityManager.SetComponentData(entity, new Grass { Speed = point.Speed });
             }
 

@@ -54,14 +54,16 @@
   сэмплирование анимаций). Managed-код допустим в воде, спавне с рендер-ресурсами и
   мосте камеры.
 * Сборки:
-  * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem` и `PrefabSpawnSystem`;
+  * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem` и
+    `RockLifecycleSystem` (заменяет `PrefabSpawnSystem`);
   * `Game.Presentation` — `CameraRig`;
   * `Game.Authoring` — авторские MonoBehaviour и baker'ы анимации (`AnimationClipsAuthoring`,
     `AnimationStateAuthoring`, `AnimationTransitionAuthoring`), спавна (`PrefabSpawnerAuthoring`,
-    `GrassSpawnerAuthoring`) и зоны среза травы (`GrassBladeZoneAuthoring`);
+    `GrassSpawnerAuthoring`), зоны среза травы (`GrassBladeZoneAuthoring`) и опциональный
+    `GameFlowAuthoring`;
   * `LatiosBootstrap` — `ICustomBootstrap` / `ICustomBakingBootstrap` / `ICustomEditorBootstrap`
     для Kinemation + Mecanim V2;
-  * `Game.UI` пока пустая заготовка.
+  * `Game.UI` — `GameFlowActions` (фасад кнопок над `GameFlowSystem`).
 
 ## Сцены и запуск
 
@@ -78,12 +80,14 @@
   `CameraPitchDegrees` (`Euler(55, 0, 0)`, не строго вниз), задаёт фон и кэширует query
   на `CameraRigState`.
 * Первый кадр: `InitializationSystemGroup` последовательно выполняет
-  `CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild`.
+  `CoreInit → GameFlow → MowerSpawn → ObstacleSpawn → ObstacleGridBuild`.
   Далее каждый FixedStep (60 Гц) идёт игровой цикл, в Simulation до трансформов
   сэмплируются exposed-скелеты, после трансформов — optimized-анимации, а в Presentation
   обновляется камера.
 * Подробное описание анимации, спавна префаба и Latios-шейдера —
   `Assets/_Project/Docs/LatiosAnimationAndSkinning.md`.
+* Подробное описание фаз, кор-лупа, камней и UI-фасада —
+  `Assets/_Project/Docs/RunLoopAndRocks.md`.
 
 ## Константы поля и камеры
 
@@ -103,7 +107,7 @@
 
 | Компонент | Где | Назначение |
 |---|---|---|
-| `RunState` | синглтон | фаза забега, время, RNG |
+| `RunState` | синглтон | фаза забега (`Menu`/`Playing`/`GameOver`), время, `Generation`, RNG |
 | `PlayerTag` | игрок | маркер косилки |
 | `PlayerIntent` | синглтон | ввод (Move, DashPressed) |
 | `MowerStats` | игрок | скорость/рывок (задел под улучшения) |
@@ -115,11 +119,15 @@
 | `MowerStateRequests` | косилка | флаги `Damage`/`Death` от `MowerDamageSystem` к системам состояний |
 | `MowerDamageRequest` | буфер косилки | запросы урона от любых систем (`MowerDamageSystem.RequestDamage`) |
 | `MowerStateEvent` | буфер косилки | события входа в состояние для `MowerStateFeedbackSystem` |
-| `Rock` | заспавненная сущность | радиус, скорость, точка спавна; маркер для лимита `MaxAlive` |
+| `Rock` | заспавненная сущность | радиус, скорость, точка спавна; маркер для лимита `MaxAlive`;
+  `LifetimeRemaining` (таймер до перерождения), `HitMower` (урон от контакта с косилкой) |
 | `GridObstacle` | препятствие | half-extent куба для сетки |
 | `ObstacleGridData` | синглтон | сетка `Blocked`, направления `Flow`, текущая клетка игрока |
 | `CameraRigState` | синглтон | позиция/зум камеры для `CameraRig` |
-| `PrefabSpawner` | синглтон | ссылка на prefab и параметры спавна |
+| `PrefabSpawner` | синглтон | ссылка на prefab и параметры спавна: `Damage`, `MinRespawnDelay`,
+  `MaxRespawnDelay`, `MinLifetime`, `MaxLifetime` (прежние дефолты lifetime 18–28 с) |
+| `RunScoped` | компонент корня | пометка сущностей забега: при смене `RunState.Generation` их уничтожают |
+| `GameFlowSettings` | синглтон | `AutoRestartDelay` (0 = ждать UI), старт сразу в `Menu` |
 | `AnimationClipsHolder` | анимированная сущность | `BlobAssetReference<SkeletonClipSetBlob>` с клипами |
 | `AnimationState` | анимированная сущность | текущий клип, время, скорость |
 | `AnimationTransition` | анимированная сущность | состояние инерционного перехода между клипами |
@@ -132,18 +140,28 @@
 ## Системы и порядок кадра
 
 ```
-Initialization:  CoreInit → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
-FixedStep:       InputGather → MowerDamage → MowerIdle → MowerMove → MowerDamaged → MowerDead
-                 → MowerStateFeedback → FlowField → RockMove → PrefabSpawn
-                 → GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead → Physics
+Initialization:  CoreInit → GameFlow → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
+FixedStep:       InputGather → RockContact → RockLifecycle → MowerDamage → MowerIdle
+                 → MowerMove → MowerDamaged → MowerDead → MowerStateFeedback → FlowField
+                 → RockMove → GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead
+                 → Physics
 Simulation:      TransformSystemGroup → AnimationPlayer → ...
 Presentation:    CameraSystem → CameraRig (LateUpdate)
 ```
 
 ### Initialization
 
-1. `CoreInitSystem` (`OrderFirst`) — создаёт синглтоны `RunState` (фаза `Playing`, seed RNG),
-   `PlayerIntent`, `CameraRigState`.
+1. `CoreInitSystem` (`OrderFirst`) — создаёт синглтоны `RunState` (фаза из
+   `GameFlowSettings.StartInMenu`, seed берётся из `UnityEngine.Random`, чтобы каждый забег
+   имел свою раскладку), `PlayerIntent`, `CameraRigState`.
+1.5. `GameFlowSystem` (managed, `UpdateBefore(MowerSpawn)`) — владелец фаз/команд:
+   обрабатывает команды `StartRun` / `RestartRun` / `ReturnToMenu` (вызываются из UI
+   через `GameFlowActions`), ловит смерть косилки (`MowerDead` / `MowerHealth.Current <= 0`)
+   и переключает фазу на `GameOver`, плюс автоперезапуск по `GameFlowSettings.AutoRestartDelay`
+   (0 = ждать UI-кнопки). При сбросе запуска (`RestartRun`/`StartRun`/`ReturnToMenu`) или
+   автоперезапуске стираются все сущности с `RunScoped` (корни косилки, камни, препятствия,
+   травинки), пересоздаётся мир забега с новым `RunState.Generation` и новым seed;
+   препятствия перегенерируются. Детали — раздел «Состояние игры и кор-луп».
 2. `MowerSpawnSystem` — инстанцирует префаб косилки, назначенный в `MowerSpawnerAuthoring`
    (`MowerSpawner.Prefab`), и добавляет на корень геймплей: `PlayerTag`, `MowerStats`,
    `DashState`, `MowerHealth`, `MowerStateRequests`, `MowerStateData`, буферы
@@ -172,6 +190,14 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
 1. `InputGatherSystem` — читает WASD/стрелки (Input System, fallback — legacy Input Manager),
    нормализует вектор (диагональ = полная скорость) и пишет `PlayerIntent.Move`; вне фазы
    `Playing` обнуляет ввод.
+1.5. `RockContactSystem` — геометрический контакт (OBB косилки vs сфера камня, размеры из
+   `MowerSpawner.ColliderSize` и `LocalTransform`): при касании ставит `Rock.HitMower = 1`.
+1.75. `RockLifecycleSystem` (managed) — вся жизнь камней: по `Rock.HitMower` и
+   `Rock.LifetimeRemaining` камни с контактом с косилкой получают урон (`spawner.Damage`)
+   и уничтожаются; камни по истечении жизни удаляются; удалённые камни ставятся в очередь
+   таймеров (`MinRespawnDelay`/`MaxRespawnDelay`) и перерождаются в случайную свободную
+   точку вне экрана вокруг текущей позиции игрока; плюс первичный спавн и лимит `MaxAlive`
+   (живые + ожидающие ≤ `MaxAlive`).
 2. Машина состояний косилки (enableable-компоненты `MowerIdle`/`MowerMove`/`MowerDamaged`/
    `MowerDead`, включён ровно один; подробно — `Assets/_Project/Docs/MowerSystem.md`):
    * `MowerDamageSystem` (managed) — потребляет буфер `MowerDamageRequest`, списывает
@@ -187,21 +213,16 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
      обновляет таймер и заново проходит точку входа; по истечении → `MowerMove` или `MowerIdle`;
    * `MowerDeadSystem` — скорость 0, ввод игнорируется;
    * `MowerStateFeedbackSystem` (managed) — читает `MowerStateEvent` и вызывает
-     `OnMowerStateEntered(MowerState)` — единая точка входа для звуков/эффектов/хуков; для
-     `Dead` ставит `RunState.Phase = RunPhase.RunEnded` (заглушка конца игры).
+     `OnMowerStateEntered(MowerState)` — единая точка входа для звуков/эффектов/хуков.
+     Конец игры (фаза `GameOver`) обрабатывается `GameFlowSystem`, а не здесь.
    * Переходы делаются только переключением enableable-битов в Burst-джобах (однопоточный
      `Schedule`); флаг входа и таймер лежат в отдельном `MowerStateData`, чтобы не было
      aliasing `ComponentLookup` и `ref`-компонента одного типа.
 3. `FlowFieldSystem` — общий flow field (Dijkstra, 8 соседей) от клетки игрока.
    Пересчитывается **только** при смене клетки игрока.
-4. `PrefabSpawnSystem` — `UpdateBefore(PhysicsSystemGroup)` — раз в 1.4 с (первый через 1.5 с)
-   инстанцирует назначенный анимированный prefab в кольце **вне прямоугольника камеры**,
-   в свободной клетке, со снаппингом к её центру; лимит 30 сущностей с `Rock`. Добавляет
-   `Rock` и недостающие физические компоненты (сфера-коллайдер, `PhysicsVelocity`,
-   `PhysicsMass`, `PhysicsGravityFactor`, `PhysicsWorldIndex`).
-5. `RockMoveSystem` — `UpdateAfter(FlowField)` — каждой сущности с `Rock` пишет `PhysicsVelocity`
-   по направлению из `Flow` к центру следующей клетки; ближе `StopDistance` (2.2 м) к игроку —
-   скорость 0.
+4. `RockMoveSystem` — `UpdateAfter(FlowField)` — каждой сущности с `Rock` пишет
+   `PhysicsVelocity` по направлению из `Flow` к центру следующей клетки; камень
+   прекращает движение только когда он не имеет валидного направления в поле.
 
 ### Физика
 
@@ -248,7 +269,7 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
     `NativeArray<TransformQvvs>` и пишет позы в `LocalTransform` костей из `BoneReference`
     (кость 0 — корень — пропускается), поддерживает смешивание клипов при переходе.
     Skin­ning Kinemation читает `LocalToWorld` костей, поэтому система идёт до трансформов.
-  * `PrefabSpawnSystem` (`FixedStep`, до физики) инстанцирует `PrefabSpawner.Prefab` из
+  * `RockLifecycleSystem` (`FixedStep`, до физики) инстанцирует `PrefabSpawner.Prefab` из
     синглтона, добавляет `Rock` и недостающую физику; `PrefabSpawner` запекается из
     `PrefabSpawnerAuthoring` в `Field.unity`.
 * **Шейдер** `Lit/LatiosLit` (`Assets/_Project/Art/Shaders/LatiosLit.shadergraph`):
@@ -343,24 +364,34 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 
 Для каждого камня (Burst `IJobEntity`, выполняется до физики):
 
-1. Если XZ-расстояние до игрока меньше `StopDistance = 2.2` м — `PhysicsVelocity = 0`
-   (камень останавливается кольцом вокруг косилки).
-2. Иначе вычисляется клетка камня `ToCell(position)`.
-3. Читается `code = Flow[cell]`.
+1. Иначе вычисляется клетка камня `ToCell(position)`.
+2. Читается `code = Flow[cell]`.
    * Если `code != 255`: цель = центр текущей клетки + `Direction(code) * CellSize`, то есть
      центр соседней клетки (для диагонали — диагональной).
    * Если `code == 255` (камень вытолкнуло в blocked/недостижимую клетку, например другим
      камнем): ищется ближайшая свободная клетка с валидным `Flow` в радиусе 4 клеток
      (`TryFindNearestFlowCell`), цель — её центр. Если не найдено — скорость 0.
-4. Вектор скорости = нормализованное направление на цель × `Rock.Speed`; угловая скорость 0.
+3. Вектор скорости = нормализованное направление на цель × `Rock.Speed`; угловая скорость 0.
    Скорость перезаписывается каждый FixedStep, поэтому столкновения не «накапливают» срыв
    с маршрута: на следующем шаге камень снова рулит к центру следующей клетки.
 
-## Спавн префаба (`PrefabSpawnSystem`)
+## Жизненный цикл камней (`RockContactSystem` / `RockLifecycleSystem`)
 
 * Конфигурация: `PrefabSpawnerAuthoring` в `Field.unity` → baker создаёт синглтон
-  `PrefabSpawner { Prefab, Radius, SpawnHeight, MinSpeed, MaxSpeed, MaxAlive }`.
+  `PrefabSpawner { Prefab, Radius, SpawnHeight, MinSpeed, MaxSpeed, Damage,
+  MinRespawnDelay, MaxRespawnDelay, MinLifetime, MaxLifetime, MaxAlive }`.
   Если `prefab` не назначен, baker пишет предупреждение и ничего не спавнит.
+* `RockContactSystem` — геометрический контакт (OBB косилки vs сфера камня; размеры из
+  `MowerSpawner.ColliderSize` и `LocalTransform`): при касании ставит `Rock.HitMower = 1`.
+* `RockLifecycleSystem` (managed) — вся жизнь камней:
+  * по `Rock.HitMower` камне в зону косилки наносит урон `spawner.Damage` (один раз) и
+    исчезает;
+  * по истечении `Rock.LifetimeRemaining` камни удаляются;
+  * удалённые камни ставятся в очередь таймеров (`MinRespawnDelay`/`MaxRespawnDelay`) и
+    перерождаются в случайную свободную точку вне экрана вокруг текущей позиции игрока
+    (живые + ожидающие ≤ `MaxAlive`);
+  * первый спавн через 1.5 с, далее каждые 1.4 с; лимит проверяется через EntityQuery
+    на `Rock`.
 * Таймер: первый спавн через 1.5 с, далее каждые 1.4 с; пока `RunState.Phase != Playing` —
   ничего не спавнит; лимит `MaxAlive` (по умолчанию 30) проверяется через `EntityQuery`
   на `Rock`.
@@ -380,11 +411,34 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 * Далее `RockMoveSystem` ведёт сущность по flow field, а `AnimationPlayerSystem` каждый
   кадр сэмплирует анимацию на её текущем `LocalToWorld`.
 
+## Состояние игры и кор-луп
+
+Фазы: `Menu`, `Playing`, `GameOver`.
+
+* `RunState` (синглтон) — текущая фаза, `RunTime`, `Generation`, RNG.
+* `GameFlowSystem` (`Game.Core`, Initialization, `UpdateBefore(MowerSpawn)`) — владелец
+  фаз/команд:
+  * команды `StartRun`, `RestartRun`, `ReturnToMenu` (вызываются из UI через
+    `GameFlowActions`);
+  * при смерти косилки (`MowerDead` включён или `MowerHealth.Current <= 0`) фаза →
+    `GameOver`;
+  * автоперезапуск по `GameFlowSettings.AutoRestartDelay` (по умолчанию 1.5 с; 0 = ждать
+    UI-кнопки).
+* Сброс забега in-place: уничтожаются корни с `RunScoped` (косилка, камни, препятствия,
+  травинки), инкремент `RunState.Generation`, новый seed берётся из `UnityEngine.Random`;
+  препятствия и прочие run-сущности перегенерируются.
+* UI-фасад: `GameFlowActions` (`Game.UI`) с методами `StartRun`, `RestartRun`,
+  `ReturnToMenu`. Биндинг: `Button.OnClick → GameFlowActions.StartRun` (пример). Компонент
+  опционален, добавляется пользователем на любой UI-объект.
+* Авторинг `GameFlowAuthoring` (`Game.Authoring`) — опционален; бакеры создают синглтон
+  `GameFlowSettings { AutoRestartDelay, StartInMenu }`. Без него `CoreInitSystem` создаёт
+  значения по умолчанию (AutoRestartDelay = 1.5, StartInMenu = 0).
+
 ## Трава: спавн, состояния и срез
 
 Подробности и инструкция по настройке сцены — `Assets/_Project/Docs/GrassSystem.md`. Кратко:
 
-* **Спавн** (`GrassSpawnSystem`, FixedStep после `PrefabSpawn`): батчами по `SpawnPerStep` до
+* **Спавн** (`GrassSpawnSystem`, FixedStep после `RockLifecycleSystem`): батчами по `SpawnPerStep` до
   `min(MaxAlive, FieldSettings.MaxGrassCount=100000)` в случайных точках поля вне blocked-клеток
   и не ближе 1 м к косилке; RNG из `RunState`. Один раз подготавливает runtime-префаб: убирает
   editor-only `EditorRenderData` (иначе Game-камера не рисует инстансы), добавляет `Grass` и

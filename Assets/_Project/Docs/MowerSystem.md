@@ -71,10 +71,10 @@ Kinemation failed to bake a mesh deform data blob for Kart. No deform features w
 | `MowerIdle` | `MowerIdleSystem` | скорость 0; при вводе → `MowerMove`; клип `idleClipId` |
 | `MowerMove` | `MowerMoveSystem` | поворот на 8 направлений, скорость `MowerStats.MoveSpeed`, клип `moveClipId`; без ввода → `MowerIdle` |
 | `MowerDamaged` | `MowerDamagedSystem` | скорость × `damageSlowMultiplier` (50%), длительность `damageSlowDuration` (1 с), клип `moveClipId`; по истечении → `MowerMove` (если есть ввод) или `MowerIdle`; повторный урон обновляет таймер и точку входа |
-| `MowerDead` | `MowerDeadSystem` | скорость 0, ввод игнорируется; `MowerStateFeedbackSystem` ставит `RunState.Phase = RunEnded` (заглушка конца забега) |
+| `MowerDead` | `MowerDeadSystem` | скорость 0, ввод игнорируется; конец игры (`RunState.Phase = GameOver`) обрабатывается `GameFlowSystem` |
 
 Порядок в `FixedStepSimulationSystemGroup` до физики:
-`InputGather → MowerDamage → MowerIdle → MowerMove → MowerDamaged → MowerDead → MowerStateFeedback → FlowField → ... → Physics`.
+`InputGather → RockContact → RockLifecycle → MowerDamage → MowerIdle → MowerMove → MowerDamaged → MowerDead → MowerStateFeedback → FlowField → RockMove → GrassSpawn → ... → Physics`.
 
 ## Урон и здоровье
 

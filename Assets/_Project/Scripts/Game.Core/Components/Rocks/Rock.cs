@@ -4,13 +4,20 @@ using Unity.Mathematics;
 namespace Game.Core.Components
 {
     /// <summary>
-    /// Placeholder rock enemy (sphere). Moves toward the player along the flow field.
+    /// Rock enemy (sphere). Moves toward the player along the flow field until it touches the
+    /// mower or its lifetime expires; then it is removed and queued for a random respawn.
     /// </summary>
     public struct Rock : IComponentData
     {
         public float Radius;
         public float Speed;
         public float3 SpawnPosition;
+
+        /// <summary>Seconds left before the rock relocates even if it never reached the mower.</summary>
+        public float LifetimeRemaining;
+
+        /// <summary>Set by <c>RockContactSystem</c> when the rock touches the mower this step.</summary>
+        public byte HitMower;
     }
 
     /// <summary>
