@@ -32,24 +32,25 @@ namespace Game.Core.Systems
 
         public void OnUpdate(ref SystemState state)
         {
+            // ChunkStreamingSettings may be baked by ChunkStreamingAuthoring in a SubScene. SubScene
+            // streaming is asynchronous, so on the first frames the baked singleton is simply not in
+            // the world yet (and in StartMenu no SubScene is registered at all). Waiting until
+            // streaming finishes prevents creating a fallback that would duplicate the baked
+            // singleton ("GetSingleton() ... but there are 2").
+            if (SubSceneStreaming.IsStreamingPending(state.WorldUnmanaged, m_SceneQuery))
+                return;
+
             var em = state.EntityManager;
 
             // The grid singleton is runtime-only (never baked), so it can be created immediately.
             if (m_GridQuery.CalculateEntityCount() == 0)
                 CreateGrid(em);
 
-            // ChunkStreamingSettings may be baked by ChunkStreamingAuthoring in a SubScene. SubScene
-            // streaming is asynchronous, so on the first frames the baked singleton is simply not in
-            // the world yet. Waiting until streaming finishes prevents creating a fallback that
-            // would duplicate the baked singleton ("GetSingleton() ... but there are 2").
             if (m_SettingsQuery.CalculateEntityCount() != 0)
             {
                 state.Enabled = false;
                 return;
             }
-
-            if (SubSceneStreaming.IsStreamingPending(state.WorldUnmanaged, m_SceneQuery))
-                return;
 
             var settingsEntity = em.CreateEntity();
             em.AddComponentData(settingsEntity, new ChunkStreamingSettings

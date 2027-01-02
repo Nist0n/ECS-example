@@ -28,7 +28,7 @@ namespace Game.Core.Systems
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     public partial class RockLifecycleSystem : SystemBase
     {
-        const float FirstSpawnDelay = 1.5f;
+        const float FirstSpawnDelay = 2f;
         const float SpawnInterval = 1.4f;
         const float SpawnMargin = 3f;
         const float RespawnRingExtra = 9f;

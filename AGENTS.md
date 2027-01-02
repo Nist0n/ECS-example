@@ -63,13 +63,19 @@
     (`ChunkStreamingAuthoring`) и опциональный `GameFlowAuthoring`;
   * `LatiosBootstrap` — `ICustomBootstrap` / `ICustomBakingBootstrap` / `ICustomEditorBootstrap`
     для Kinemation + Mecanim V2;
-  * `Game.UI` — `GameFlowActions` (фасад кнопок над `GameFlowSystem`).
+  * `Game.UI` — `GameFlowActions` (фасад кнопок над `GameFlowSystem`), `StartGameLoader`
+    (асинхронная загрузка `Main` с экраном загрузки), `LoadingScreen`, `QuitGameButton`.
 
 ## Сцены и запуск
 
+* `Assets/_Project/Scenes/StartMenu.unity` — первая сцена: кнопки Start/Exit. Кнопка Start
+  (с `StartGameLoader`) асинхронно загружает `Main` за экраном загрузки (заголовок,
+  этап, процент, полоса progress; минимум `minimumDisplaySeconds = 2` с); кнопка Exit —
+  выход (в Editor: остановить Play Mode, в билде: `Application.Quit()`).
 * `Assets/_Project/Scenes/Main.unity` — основная сцена: камера (`Main Camera` с
-  `CameraRig`), свет, ссылка на SubScene `Field.unity`.
-* `Assets/_Project/Scenes/SubScenes/Field.unity` — `PhysicsStep`, объект с
+  `CameraRig`), свет, объект `SubScene` со ссылкой на `Field.unity` и `AutoLoadScene: 0`.
+* `Assets/_Project/Scenes/SubScenes/Field.unity` — SubScene (в Build Settings не входит):
+  `PhysicsStep`, объект с
   `PrefabSpawnerAuthoring` (камни), объект с `GrassSpawnerAuthoring` (трава), объект с
   `MowerSpawnerAuthoring` (префаб косилки; пользователь добавляет его сам — см.
   `Assets/_Project/Docs/MowerSystem.md`) и объект с `ChunkStreamingAuthoring` (префаб тайла
@@ -77,6 +83,14 @@
   бесконечное: земля, препятствия и трава создаются чанками вокруг игрока, старую
   плоскость-подложку 80×80 можно удалить. Зона среза травы вынесена в префаб косилки
   (`GrassBladeZoneAuthoring` на дочернем объекте с выключенным коллайдером).
+* `Field.unity` — SubScene с `AutoLoadScene: 0`: в Build Settings его нет (только
+  `StartMenu` и `Main`). `StartGameLoader` после активации `Main` находит `SubScene` в
+  активной сцене и вызывает `SceneSystem.LoadSceneAsync(world.Unmanaged, subScene.SceneGUID)`,
+  поэтому трава/чанки стримятся сразу после активации `Main`, а камни (Rock) — только
+  после исчезновения экрана загрузки (первый спавн отложен на ~2 с:
+  `FirstSpawnDelay = 2`). Пока `Field` не застримится — и пока вообще нет
+  зарегистрированного SubScene (активна `StartMenu`), — системы инициализации ждут
+  (`SubSceneStreaming.IsStreamingPending`), не создавая фолбэки и дубли синглтонов.
 * При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
   Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
   находит `Camera.main`, включает перспективу (`orthographic = false`), задаёт фон и кэширует

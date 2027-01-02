@@ -4,7 +4,9 @@
     "references": [
         "Game.Core",
         "Unity.Entities",
-        "Unity.Collections"
+        "Unity.Scenes",
+        "Unity.Collections",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

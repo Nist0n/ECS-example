@@ -10,12 +10,16 @@ namespace Game.Core.Systems
     /// (MowerSpawner, ChunkStreamingSettings, PrefabSpawner, GrassSpawner, ...) are not in the
     /// world yet. Systems must not mistake "not loaded yet" for "authoring is absent" - otherwise
     /// they create runtime fallbacks that duplicate the baked singletons once the SubScene arrives.
+    /// Also covers the StartMenu scene: there no SubScene is registered at all yet, so the game
+    /// world must keep waiting instead of initializing with fallback defaults.
     /// </summary>
     public static class SubSceneStreaming
     {
         /// <summary>
-        /// True while at least one scene/subscene registered in this world is still loading.
-        /// Returns false when there are no scenes or all of them finished loading/failed.
+        /// True while at least one scene/subscene registered in this world is still loading, or
+        /// while no SubScene is registered yet (the menu scene is active and the game scene with
+        /// its Field SubScene has not been loaded). False once all registered scenes finished
+        /// loading/failed.
         /// Allocates a temporary query; prefer the overload that takes a cached query in per-frame code.
         /// </summary>
         public static bool IsStreamingPending(WorldUnmanaged world)
@@ -31,6 +35,11 @@ namespace Game.Core.Systems
         public static bool IsStreamingPending(WorldUnmanaged world, EntityQuery sceneReferenceQuery)
         {
             using var scenes = sceneReferenceQuery.ToEntityArray(Allocator.Temp);
+
+            // StartMenu has no SubScene: the game scene (Main with the Field SubScene) is not
+            // loaded yet. Keep waiting so no fallback singletons are created in the menu.
+            if (scenes.Length == 0)
+                return true;
 
             for (int i = 0; i < scenes.Length; i++)
             {
