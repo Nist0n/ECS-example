@@ -14,6 +14,13 @@ namespace Game.Core.Systems
     [UpdateBefore(typeof(MowerIdleSystem))]
     public partial struct InputGatherSystem : ISystem
     {
+        public void OnCreate(ref SystemState state)
+        {
+            // CoreInitSystem delays creating RunState until the SubScene finished streaming.
+            state.RequireForUpdate<RunState>();
+            state.RequireForUpdate<PlayerIntent>();
+        }
+
         public void OnUpdate(ref SystemState state)
         {
             var runState = SystemAPI.GetSingleton<RunState>();

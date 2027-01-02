@@ -19,6 +19,9 @@ namespace Game.Core.Components
         public int RocksAlive;
         public int LevelUpPending;
         public Random Rng;
+
+        /// <summary>Seed of the current run. Chunk content derives its own RNG from this seed and the chunk coordinate.</summary>
+        public uint Seed;
     }
 
     /// <summary>

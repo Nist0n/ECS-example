@@ -65,7 +65,10 @@
 
 `GrassCutSystem`, `GrassIdleSystem`, `GrassFleeSystem` и `GrassDeadSystem` идут в
 `FixedStepSimulationSystemGroup` до физики в порядке:
-`GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead → Physics`.
+`ChunkStream → GrassCut → GrassIdle → GrassFlee → GrassDead → Physics`.
+Траву спавнит `ChunkStreamSystem` по чанкам (см. `Docs/WorldStreaming.md`): на каждый
+загруженный чанк цель `ChunkStreamingSettings.GrassPerChunk`, при выгрузке чанка трава
+уничтожается порциями, при возврате отрастает заново (бесконечный запас).
 
 ## Статистика и будущий опыт
 
@@ -77,7 +80,7 @@
 
 ## Спавн и рендер
 
-`GrassSpawnSystem` один раз подготавливает runtime-префаб (не трогая ассет):
+`ChunkStreamSystem` один раз подготавливает runtime-префаб (не трогая ассет):
 
 * убирает editor-only `EditorRenderData` (иначе инстансы видны в Scene view, но отсекаются
   Game-камерой);
@@ -87,4 +90,6 @@
   `idleClipId` и сбрасывает переход.
 
 Новые травинки наследуют всё это через `EntityManager.Instantiate` и получают случайные
-позицию (вне blocked-клеток и не ближе 1 м к косилке), поворот, масштаб и скорость.
+позицию внутри своего чанка (вне blocked-клеток и не ближе 1 м к косилке), поворот, масштаб
+и скорость. RNG чанка детерминирован от `RunState.Seed` и координаты чанка, поэтому при
+возврате в чанк трава отрастает в тех же местах.

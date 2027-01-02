@@ -10,6 +10,9 @@ namespace Game.Core.Components
     public struct CameraRigState : IComponentData
     {
         public float3 Position;
-        public float Zoom;
+        public quaternion Rotation;
+
+        /// <summary>Vertical field of view in degrees for the perspective camera.</summary>
+        public float FieldOfView;
     }
 }

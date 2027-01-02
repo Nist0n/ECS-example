@@ -155,7 +155,8 @@ namespace Game.Core.Systems
             {
                 Phase = targetPhase,
                 Generation = runState.Generation + 1,
-                Rng = new Unity.Mathematics.Random(seed)
+                Rng = new Unity.Mathematics.Random(seed),
+                Seed = seed
             });
 
             m_GameOverElapsed = 0f;

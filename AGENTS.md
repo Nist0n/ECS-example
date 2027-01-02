@@ -39,7 +39,7 @@
   `Game.Bootstrap` нет. В сборке `LatiosBootstrap` обязательно определено
   `LATIOS_TRANSFORMS_UNITY` (иначе `#error` при компиляции).
 * Никаких кастомных групп систем. Используются только встроенные группы:
-  * `InitializationSystemGroup` — однократная инициализация и генерация поля;
+  * `InitializationSystemGroup` — однократная инициализация, подготовка чанкового мира;
   * `FixedStepSimulationSystemGroup` — вся игровая логика и физика (60 Гц);
   * `SimulationSystemGroup` (встроенный `TransformSystemGroup` → `AnimationPlayerSystem`;
     `ExposedSkeletonAnimationSystem` идёт до `TransformSystemGroup`);
@@ -54,13 +54,13 @@
   сэмплирование анимаций). Managed-код допустим в воде, спавне с рендер-ресурсами и
   мосте камеры.
 * Сборки:
-  * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem` и
-    `RockLifecycleSystem` (заменяет `PrefabSpawnSystem`);
+  * `Game.Core` — компоненты + системы, включая `AnimationPlayerSystem`, `RockLifecycleSystem`
+    и `ChunkStreamSystem` (бесконечный мир на чанках);
   * `Game.Presentation` — `CameraRig`;
   * `Game.Authoring` — авторские MonoBehaviour и baker'ы анимации (`AnimationClipsAuthoring`,
     `AnimationStateAuthoring`, `AnimationTransitionAuthoring`), спавна (`PrefabSpawnerAuthoring`,
-    `GrassSpawnerAuthoring`), зоны среза травы (`GrassBladeZoneAuthoring`) и опциональный
-    `GameFlowAuthoring`;
+    `GrassSpawnerAuthoring`), зоны среза травы (`GrassBladeZoneAuthoring`), чанков
+    (`ChunkStreamingAuthoring`) и опциональный `GameFlowAuthoring`;
   * `LatiosBootstrap` — `ICustomBootstrap` / `ICustomBakingBootstrap` / `ICustomEditorBootstrap`
     для Kinemation + Mecanim V2;
   * `Game.UI` — `GameFlowActions` (фасад кнопок над `GameFlowSystem`).
@@ -69,18 +69,20 @@
 
 * `Assets/_Project/Scenes/Main.unity` — основная сцена: камера (`Main Camera` с
   `CameraRig`), свет, ссылка на SubScene `Field.unity`.
-* `Assets/_Project/Scenes/SubScenes/Field.unity` — плоскость земли (10×10, масштаб 8 → 80×80 м),
-  `PhysicsStep`, объект с `PrefabSpawnerAuthoring` (камни), объект с `GrassSpawnerAuthoring`
-  (трава) и объект с `MowerSpawnerAuthoring` (префаб косилки; пользователь добавляет его сам —
-  см. `Assets/_Project/Docs/MowerSystem.md`). Зона среза травы вынесена в префаб косилки
+* `Assets/_Project/Scenes/SubScenes/Field.unity` — `PhysicsStep`, объект с
+  `PrefabSpawnerAuthoring` (камни), объект с `GrassSpawnerAuthoring` (трава), объект с
+  `MowerSpawnerAuthoring` (префаб косилки; пользователь добавляет его сам — см.
+  `Assets/_Project/Docs/MowerSystem.md`) и объект с `ChunkStreamingAuthoring` (префаб тайла
+  земли, опциональные префабы препятствий, плотности; см. `Docs/WorldStreaming.md`). Поле
+  бесконечное: земля, препятствия и трава создаются чанками вокруг игрока, старую
+  плоскость-подложку 80×80 можно удалить. Зона среза травы вынесена в префаб косилки
   (`GrassBladeZoneAuthoring` на дочернем объекте с выключенным коллайдером).
 * При входе в Play Mode `LatiosBootstrap` создаёт default world и поднимает системы
   Kinemation/Mecanim, а Unity Entities — все системы из `Game.Core`. `CameraRig.Start()`
-  находит `Camera.main`, делает её ортографической, наклоняет вниз на
-  `CameraPitchDegrees` (`Euler(55, 0, 0)`, не строго вниз), задаёт фон и кэширует query
-  на `CameraRigState`.
+  находит `Camera.main`, включает перспективу (`orthographic = false`), задаёт фон и кэширует
+  query на `CameraRigState`.
 * Первый кадр: `InitializationSystemGroup` последовательно выполняет
-  `CoreInit → GameFlow → MowerSpawn → ObstacleSpawn → ObstacleGridBuild`.
+  `CoreInit → GameFlow → MowerSpawn → ChunkStreamingBootstrap`.
   Далее каждый FixedStep (60 Гц) идёт игровой цикл, в Simulation до трансформов
   сэмплируются exposed-скелеты, после трансформов — optimized-анимации, а в Presentation
   обновляется камера.
@@ -95,19 +97,25 @@
 
 | Константа | Значение | Смысл |
 |---|---|---|
-| `HalfExtent` | 40 | поле `[-40, +40]` по X и Z (80×80 м) |
-| `GroundScale` | 8 | масштаб plane 10×10 в `Field.unity` |
 | `CellSize` | 0.5 | размер клетки сетки поиска пути |
-| `RockRadius` | 0.5 | радиус камня-заглушки |
-| `CameraZoom` | 12 | ортографический half-size камеры |
-| `CameraHeight` | 20 | высота камеры над полем |
+| `RockRadius` | 0.5 | радиус камня-заглушки (расширение препятствий на сетке) |
+| `CameraFieldOfView` | 48 | вертикальный FOV перспективной камеры |
+| `CameraDistance` | 20 | расстояние от камеры до точки взгляда на косилке |
+| `CameraTargetHeight` | 0.6 | высота точки взгляда над корнем косилки |
 | `CameraPitchDegrees` | 55 | наклон камеры вниз (90 = строго сверху) |
+| `MaxGrassCount` | 100000 | глобальный потолок живой травы по всем загруженным чанкам |
+| `ChunkSize` | 20 | сторона чанка, м (40 клеток) |
+| `ChunkLoadRadius` | 2 | радиус загрузки чанков вокруг чанка игрока (окно 5×5 = 100×100 м) |
+| `WindowChunksPerAxis` | 5 | чанков в окне по оси |
+| `CellsPerChunkAxis` | 40 | клеток в чанке по оси |
+| `WindowCellsPerAxis` | 200 | клеток в оконной сетке по оси |
+| `WindowCellCount` | 40000 | всего клеток в оконной сетке |
 
 ## Компоненты
 
 | Компонент | Где | Назначение |
 |---|---|---|
-| `RunState` | синглтон | фаза забега (`Menu`/`Playing`/`GameOver`), время, `Generation`, RNG |
+| `RunState` | синглтон | фаза забега (`Menu`/`Playing`/`GameOver`), время, `Generation`, RNG, `Seed` |
 | `PlayerTag` | игрок | маркер косилки |
 | `PlayerIntent` | синглтон | ввод (Move, DashPressed) |
 | `MowerStats` | игрок | скорость/рывок (задел под улучшения) |
@@ -121,9 +129,13 @@
 | `MowerStateEvent` | буфер косилки | события входа в состояние для `MowerStateFeedbackSystem` |
 | `Rock` | заспавненная сущность | радиус, скорость, точка спавна; маркер для лимита `MaxAlive`;
   `LifetimeRemaining` (таймер до перерождения), `HitMower` (урон от контакта с косилкой) |
-| `GridObstacle` | препятствие | half-extent куба для сетки |
-| `ObstacleGridData` | синглтон | сетка `Blocked`, направления `Flow`, текущая клетка игрока |
-| `CameraRigState` | синглтон | позиция/зум камеры для `CameraRig` |
+| `GridObstacle` | препятствие | half-extent препятствия (информативно; клетки уже записаны в сетку) |
+| `ObstacleGridData` | синглтон | оконная сетка 200×200: `Blocked`, `Flow`, `ChunkLoaded`, `WindowMinChunk`, `GridVersion`, клетка игрока |
+| `ChunkCoord` | корень чанка/контент | координата чанка (земля, препятствия, трава) |
+| `ChunkStreamingSettings` | синглтон | префаб тайла земли, `GrassPerChunk`, `ObstaclesPerChunk`, `ObstacleHalfExtent` (из `ChunkStreamingAuthoring` или дефолты) |
+| `ChunkObstaclePrefab` | буфер настроек | опциональные префабы препятствий; пусто → процедурные кубы |
+| `CameraRigState` | синглтон | позиция/поворот/FOV перспективной камеры для `CameraRig` |
+| `CameraViewState` | синглтон | четырёхугольник земли, который видит перспективная камера (`Corner0..3`, границы, `MaxRadius`, `Valid`) |
 | `PrefabSpawner` | синглтон | ссылка на prefab и параметры спавна: `Damage`, `MinRespawnDelay`,
   `MaxRespawnDelay`, `MinLifetime`, `MaxLifetime` (прежние дефолты lifetime 18–28 с) |
 | `RunScoped` | компонент корня | пометка сущностей забега: при смене `RunState.Generation` их уничтожают |
@@ -140,10 +152,10 @@
 ## Системы и порядок кадра
 
 ```
-Initialization:  CoreInit → GameFlow → MowerSpawn → ObstacleSpawn → ObstacleGridBuild
-FixedStep:       InputGather → RockContact → RockLifecycle → MowerDamage → MowerIdle
-                 → MowerMove → MowerDamaged → MowerDead → MowerStateFeedback → FlowField
-                 → RockMove → GrassSpawn → GrassCut → GrassIdle → GrassFlee → GrassDead
+Initialization:  CoreInit → GameFlow → MowerSpawn → ChunkStreamingBootstrap
+FixedStep:       ChunkStream → InputGather → RockContact → RockLifecycle → MowerDamage
+                 → MowerIdle → MowerMove → MowerDamaged → MowerDead → MowerStateFeedback
+                 → FlowField → RockMove → GrassCut → GrassIdle → GrassFlee → GrassDead
                  → Physics
 Simulation:      TransformSystemGroup → AnimationPlayer → ...
 Presentation:    CameraSystem → CameraRig (LateUpdate)
@@ -152,8 +164,8 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
 ### Initialization
 
 1. `CoreInitSystem` (`OrderFirst`) — создаёт синглтоны `RunState` (фаза из
-   `GameFlowSettings.StartInMenu`, seed берётся из `UnityEngine.Random`, чтобы каждый забег
-   имел свою раскладку), `PlayerIntent`, `CameraRigState`.
+   `GameFlowSettings.StartInMenu`, seed берётся из `UnityEngine.Random` и пишется в `Rng` и
+   `Seed`), `PlayerIntent`, `CameraRigState`, `CameraViewState`.
 1.5. `GameFlowSystem` (managed, `UpdateBefore(MowerSpawn)`) — владелец фаз/команд:
    обрабатывает команды `StartRun` / `RestartRun` / `ReturnToMenu` (вызываются из UI
    через `GameFlowActions`), ловит смерть косилки (`MowerDead` / `MowerHealth.Current <= 0`)
@@ -171,22 +183,39 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
    editor-only `EditorRenderData` и лишние физические компоненты с дочерних объектов
    (например, запечённый MeshCollider скина). Без `MowerSpawner` в мире пишет предупреждение
    и не спавнит; сам префаб/объекты сцены код не создаёт.
-3. `ObstacleSpawnSystem` — `UpdateAfter(MowerSpawn)` — расставляет 28 статических кубов-препятствий:
-   * размер случайный 1.5–2.6 м, цвет коричневый, без теней;
-   * между поверхностями препятствий зазор ≥ 2 м, вокруг спавна игрока свободная зона ≥ 10 м;
-   * `LocalTransform.Scale = size`, а `BoxGeometry.Size = (1,1,1)` — Unity Physics умножает
-     геометрию на масштаб трансформа, поэтому физический бокс совпадает с визуальным и с
-     `GridObstacle.HalfExtent = size / 2` (если задать size и там и там, коллайдер станет `size²`);
-   * `GridObstacle` хранит half-extent для построения сетки.
-4. `ObstacleGridBuildSystem` — `UpdateAfter(ObstacleSpawn)` — строит сетку поиска пути 160×160
-   (`CellSize = 0.5`, `Origin = (-40, -40)`) и создаёт синглтон `ObstacleGridData`:
-   * клетки границы поля (`x == 0`, `x == 159`, `z == 0`, `z == 159`) — blocked;
-   * клетка blocked, если её центр попадает в AABB препятствия, расширенный на `RockRadius`
-     (0.5 м): `|cellCenter.x - obstacle.x| <= half + RockRadius` и то же по Z.
-   * `Flow` изначально заполнен `255` (нет направления), `FlowValid = 0`.
+3. `ChunkStreamingBootstrapSystem` — `UpdateAfter(MowerSpawn)` — однократная подготовка
+   бесконечного мира: если нет запечённого `ChunkStreamingSettings` (нет
+   `ChunkStreamingAuthoring` в сцене), создаёт дефолтный синглтон (+буфер префабов препятствий)
+   и пишет предупреждение; создаёт синглтон `ObstacleGridData` с постоянными массивами
+   оконной сетки 200×200 (`Blocked`, `Flow = 255`, `ChunkLoaded = 0`, `WindowMinChunk =
+   int.MinValue`, `GridVersion = 0`). Владеет массивами и освобождает их в `OnDestroy`.
+   Сами чанки грузит `ChunkStreamSystem` в FixedStep (по бюджету в несколько шагов).
+4. `ChunkStreamSystem` (managed, FixedStep, см. `Docs/WorldStreaming.md`) — бесконечный мир:
+   * окно 5×5 чанков (20 м → 100×100 м) вокруг чанка игрока; при смене чанка окно
+     сдвигается: сетка очищается, препятствия оставшихся загруженными чанков переписываются
+     в новые координаты, `GridVersion++`, `FlowValid = 0`;
+   * загрузка (до 2 чанков/шаг, ближайшие первыми): префаб тайла земли из холдера +
+     детерминированные препятствия (RNG = hash(`RunState.Seed`, координата чанка, соль)):
+     цвет/без теней кубы 1.5–2.6 м как fallback, либо префабы из
+     `ChunkStreamingAuthoring.obstaclePrefabs`; зазор ≥ 2 м между препятствиями чанка,
+     свободная зона ≥ 10 м вокруг точки спавна косилки; клетки блокируются с расширением
+     на `RockRadius` (центр клетки внутри AABB препятствия + `RockRadius`);
+   * выгрузка: очистка клеток и `ChunkLoaded`, немедленное уничтожение земли и препятствий,
+     трава чанка уничтожается порциями (бюджет `UnloadEntitiesPerStep`, чтобы не было
+     фриза на границе чанка);
+   * трава: активна только у чанков, пересекающих видимую трапецию камеры (`CameraViewState`,
+     запас 3 м на активацию и 12 м на деактивацию); ушедшие из вида чанки постепенно
+     выгружают траву тем же бюджетом `UnloadEntitiesPerStep`. У активного чанка цель
+     `GrassPerChunk`; бюджет `GrassSpawner.SpawnPerStep` распределяется по наименьшему
+     отношению `Spawned/Target` (water-filling), чтобы все видимые чанки заполнялись
+     равномерно; глобальный потолок `min(GrassSpawner.MaxAlive, MaxGrassCount)`. При
+     деактивации/выгрузке RNG чанка сбрасывается, поэтому при возврате трава отрастает
+     заново (бесконечный запас).
 
 ### FixedStep (до `PhysicsSystemGroup`)
 
+0. `ChunkStreamSystem` — см. выше (стриминг чанков, оконная сетка, трава). Идёт первым, чтобы
+   сетка и `ChunkLoaded` были актуальны для камней, flow field и травы в этом же шаге.
 1. `InputGatherSystem` — читает WASD/стрелки (Input System, fallback — legacy Input Manager),
    нормализует вектор (диагональ = полная скорость) и пишет `PlayerIntent.Move`; вне фазы
    `Playing` обнуляет ввод.
@@ -194,10 +223,12 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
    `MowerSpawner.ColliderSize` и `LocalTransform`): при касании ставит `Rock.HitMower = 1`.
 1.75. `RockLifecycleSystem` (managed) — вся жизнь камней: по `Rock.HitMower` и
    `Rock.LifetimeRemaining` камни с контактом с косилкой получают урон (`spawner.Damage`)
-   и уничтожаются; камни по истечении жизни удаляются; удалённые камни ставятся в очередь
-   таймеров (`MinRespawnDelay`/`MaxRespawnDelay`) и перерождаются в случайную свободную
-   точку вне экрана вокруг текущей позиции игрока; плюс первичный спавн и лимит `MaxAlive`
-   (живые + ожидающие ≤ `MaxAlive`).
+   и уничтожаются; камни по истечении жизни, а также камни, чей чанк выгружен
+   (`!ObstacleGridData.IsChunkLoaded(ChunkOf(pos))`), удаляются; удалённые камни ставятся в
+   очередь таймеров (`MinRespawnDelay`/`MaxRespawnDelay`) и перерождаются постепенно в
+   случайную свободную загруженную клетку вне видимой перспективной камеры
+   (`CameraViewState`: кольцо от максимального расстояния до угла четырёхугольника земли);
+   плюс первичный спавн и лимит `MaxAlive` (живые + ожидающие ≤ `MaxAlive`).
 2. Машина состояний косилки (enableable-компоненты `MowerIdle`/`MowerMove`/`MowerDamaged`/
    `MowerDead`, включён ровно один; подробно — `Assets/_Project/Docs/MowerSystem.md`):
    * `MowerDamageSystem` (managed) — потребляет буфер `MowerDamageRequest`, списывает
@@ -218,8 +249,9 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
    * Переходы делаются только переключением enableable-битов в Burst-джобах (однопоточный
      `Schedule`); флаг входа и таймер лежат в отдельном `MowerStateData`, чтобы не было
      aliasing `ComponentLookup` и `ref`-компонента одного типа.
-3. `FlowFieldSystem` — общий flow field (Dijkstra, 8 соседей) от клетки игрока.
-   Пересчитывается **только** при смене клетки игрока.
+3. `FlowFieldSystem` — общий flow field (Dijkstra, 8 соседей) от клетки игрока по текущему
+   окну 200×200. Пересчитывается при смене клетки игрока или при изменении
+   `ObstacleGridData.GridVersion` (сдвиг окна, загрузка/выгрузка чанка, новые препятствия).
 4. `RockMoveSystem` — `UpdateAfter(FlowField)` — каждой сущности с `Rock` пишет
    `PhysicsVelocity` по направлению из `Flow` к центру следующей клетки; камень
    прекращает движение только когда он не имеет валидного направления в поле.
@@ -227,17 +259,21 @@ Presentation:    CameraSystem → CameraRig (LateUpdate)
 ### Физика
 
 `PhysicsSystemGroup` (Unity Physics) интегрирует скорости косилки и камней, считает
-столкновения с препятствиями, границей поля и между телами. Трение камня низкое (0.1),
+столкновения с препятствиями и между телами (границы поля больше нет — мир бесконечный). Трение камня низкое (0.1),
 restitution 0, gravity 0; у косилки масса 1000, чтобы камни не толкали её по полю.
 
 ### Presentation
 
-`CameraSystem` — читает `LocalTransform` косилки и пишет `CameraRigState`
-(`Position = (player.x, CameraHeight, player.z - CameraHeight / tan(CameraPitchDegrees))`,
-`Zoom = CameraZoom`) — камера отодвинута назад по −Z, чтобы наклонённая ось взгляда
-проходила через косилку.
-`CameraRig.LateUpdate()` применяет состояние к `UnityEngine.Camera` (позиция, orthographicSize,
-поворот `Euler(CameraPitchDegrees, 0, 0)`).
+`CameraSystem` — читает `LocalTransform` косилки и пишет перспективную камеру:
+`CameraRigState` (`Position = target - forward * CameraDistance`, `Rotation =
+RotateX(CameraPitchDegrees)`, `FieldOfView = CameraFieldOfView`, где `target = player +
+(0, CameraTargetHeight, 0)`) и `CameraViewState` — четырёхугольник земли, который видит
+камера (4 угла экрана, спроецированные лучом на плоскость y = 0; `CameraViewMath.Build`).
+`CameraViewState` используют: `AnimationPlayerSystem` (анимация травы только внутри
+четырёхугольника с запасом 3 м), `RockLifecycleSystem` (кольцо спавна камней вне
+четырёхугольника), в будущем — приоритет загрузки чанков.
+`CameraRig.LateUpdate()` применяет состояние к `UnityEngine.Camera` (`orthographic = false`,
+позиция, поворот, `fieldOfView`).
 
 ## Анимация, скиннинг и шейдер (Latios Kinemation + Mecanim V2)
 
@@ -289,14 +325,18 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
 ### Зачем flow field
 
 Все камни идут к одной цели — косилке. Вместо того чтобы каждый камень искал путь отдельно,
-строится одна таблица направлений `Flow` для всей сетки. Пересчёт нужен только когда игрок
-переходит в новую клетку; в среднем это 0–16 раз в секунду при скорости 8 м/с и клетке 0.5 м.
+строится одна таблица направлений `Flow` для всей оконной сетки. Пересчёт нужен, когда игрок
+переходит в новую клетку или меняется окно/препятствия (`GridVersion`); в среднем это 0–16 раз
+в секунду при скорости 8 м/с и клетке 0.5 м.
 Все камни просто читают байт из `Flow` по своей клетке — это O(1) на камень за кадр.
 
 ### Сетка
 
-* Размер поля 80×80 м, клетка 0.5 м → 160×160 = 25 600 клеток.
-* `Origin = (-40, -40)` — мировые XZ координаты угла клетки `(0,0)`.
+* Окно 5×5 чанков по 20 м = 100×100 м, клетка 0.5 м → 200×200 = 40 000 клеток.
+  Окно — это ровно набор загруженных чанков вокруг чанка игрока; мир за его пределами
+  не существует (для камней это «стена», они туда не доходят, а попавшие — уничтожаются).
+* `Origin = WindowMinChunk * ChunkSize`, где `WindowMinChunk = playerChunk - (2, 2)`;
+  при смене чанка игрока окно сдвигается и `Origin` меняется.
 * Индексация: `index = z * Size.x + x`.
 * Мировые координаты клетки: `cell.x = floor((world.x - Origin.x) / CellSize)`,
   `cell.z = floor((world.z - Origin.y) / CellSize)`.
@@ -320,39 +360,45 @@ restitution 0, gravity 0; у косилки масса 1000, чтобы камн
 ### Шаги пересчёта `FlowFieldSystem`
 
 1. **Проверка необходимости.** По позиции игрока вычисляется `playerCell` (clamp в границы
-   сетки). Если `FlowValid != 0` и `PlayerCell` совпадает с прошлым — выход, ничего не считаем.
-2. **Инициализация.** Для всех клеток: `Distance = int.MaxValue`, `Flow = 255`,
-   `HeapPos = -1`. Освобождённые ранее массивы переиспользуются (Persistent NativeArray).
-3. **Старт.** `Distance[playerCell] = 0`, клетка игрока кладётся в бинарную min-heap.
+   сетки). Если `FlowValid != 0`, `GridVersion` не изменился и `PlayerCell` совпадает с
+   прошлым — выход, ничего не считаем.
+2. **Инициализация.** Для всех клеток: `Distance = int.MaxValue`, `Flow = 255`.
+   Массивы `m_Distance`/`m_Bucket*` — Persistent NativeArray, переиспользуются между
+   перестройками. Головы ведер сбрасываются в `-1` до `m_MaxBucketUsed` (он только растёт
+   между перестройками).
+3. **Старт.** `Distance[playerCell] = 0`, клетка игрока кладётся в ведро 0 очереди Dial.
    Клетка игрока исследуется даже если её центр попал в blocked (игрок может стоять у края
    расширенной зоны препятствия).
-4. **Dijkstra (8 соседей).** Пока куча не пуста:
+4. **Однопроходный Dijkstra (8 соседей) по ведрам.** Пока очередь не пуста:
    * достаём клетку с минимальной дистанцией;
    * для 4 прямых соседей: `newDist = dist + 10`;
    * для 4 диагональных: `newDist = dist + 14`, причём диагональный шаг разрешён только если
      **обе** ортогональные клетки, прилегающие к общему углу, свободны (запрет срезать угол
-     препятствия);
-   * если сосед в границах, свободен и `newDist < Distance[сосед]` — обновляем дистанцию и
-     кладём/уменьшаем ключ в куче.
+     препятствия; клетка игрока считается свободной);
+   * если сосед в границах, свободен и `newDist < Distance[сосед]` — обновляем дистанцию,
+     сразу пишем `Flow[сосед] = код направления из соседа к текущей клетке` и кладём соседа
+     в ведро `newDist`. Второго прохода по сетке нет: направление фиксируется в момент
+     релаксации (код берётся из таблицы обратных направлений: из текущей клетки в соседа
+     `index+1` → `DirNegX = 1`, `index-1` → `DirPosX = 0`, `index+width` → `DirNegZ = 3`,
+     `index-width` → `DirPosZ = 2`; диагонали `index+width+1` → `DirNegXNegZ = 7`,
+     `index-width+1` → `DirNegXPosZ = 6`, `index+width-1` → `DirPosXNegZ = 5`,
+     `index-width-1` → `DirPosXPosZ = 4`).
+   * Внутренние клетки (не на границе сетки) идут по быстрому пути без проверок границ,
+     граничные — через `TryRelax`/`TryRelaxDiagonal`; все helper'ы `static unsafe`.
    * Веса 10 и 14 (≈ 10·√2) дают близкий к евклидову оптимальный путь: диагональ не считается
      такой же «дешёвой», как прямой шаг, но там, где она реально короче, алгоритм её выберет.
-5. **Выбор направления (второй проход по сетке).** Для каждой свободной клетки, кроме клетки
-   игрока и недостижимых (`Distance == int.MaxValue`):
-   * перебираем 8 соседей-кандидатов (для диагоналей — та же проверка углов);
-   * для каждого считаем `total = Distance[сосед] + стоимость шага (10 или 14)`;
-   * выбираем соседа с минимальным `total`; если `total == Distance[клетки]`, записываем его
-     код направления в `Flow[клетка]`.
-   * Таким образом `Flow` указывает на соседа, через которого проходит кратчайший путь к игроку.
-6. **Фиксация.** `PlayerCell = playerCell`, `FlowValid = 1`.
+5. **Фиксация.** `PlayerCell = playerCell`, `FlowValid = 1`. `Flow` у blocked/недостижимых
+   клеток остаётся `255`; у клетки игрока — тоже `255`. Инвариант: из любой клетки с
+   `Flow != 255` движение по `Direction(code)` приводит к клетке с меньшей дистанцией и в
+   итоге к клетке игрока (проверено на Play Mode: 37 131 достижимая клетка, 0 нарушений).
 
-### Бинарная куча с индексами
+### Очередь с ведрами (Dial's algorithm)
 
-* `m_Heap` — массив индексов клеток, `m_HeapPos[cell]` — позиция клетки в куче (`-1` — не в куче).
-* `HeapPush`: если клетки нет в куче — добавляет в конец, затем «всплывает» вверх, пока
-  дистанция родителя больше; если клетка уже в куче — просто «всплывает» (decrease-key).
-* `HeapPop`: достаёт корень (минимум), ставит на его место последний элемент и «просеивает»
-  вниз по меньшему из двух детей.
-* Сложность пересчёта: O(V log V + E), V = 25 600, E ≈ 8V; на практике очень быстро, Burst.
+* Вместо бинарной кучи используется массив ведер по дистанции: `m_BucketHead[distance]`
+  (голова связного списка), `m_BucketNext[node]`, `m_BucketCell[node]`; веса шагов 10 и 14 —
+  целые, поэтому клетки обрабатываются в неубывающем порядке дистанции без логарифма.
+* Сложность пересчёта: O(V + E), V = 40 000, E ≈ 8V; на практике очень быстро, Burst.
+  Пересчёт дополнительно троттлится (не чаще чем раз в два FixedStep при движении).
 
 ### Почему не BFS
 
@@ -387,19 +433,22 @@ Dijkstra с весами 10/14 даёт действительно кратча�
   * по `Rock.HitMower` камне в зону косилки наносит урон `spawner.Damage` (один раз) и
     исчезает;
   * по истечении `Rock.LifetimeRemaining` камни удаляются;
+  * камни в выгруженном чанке (`!grid.IsChunkLoaded(...)`) тоже удаляются — «долг» по камням
+    возвращается в очередь таймеров и восполняется постепенно;
   * удалённые камни ставятся в очередь таймеров (`MinRespawnDelay`/`MaxRespawnDelay`) и
-    перерождаются в случайную свободную точку вне экрана вокруг текущей позиции игрока
-    (живые + ожидающие ≤ `MaxAlive`);
+    перерождаются в случайную свободную загруженную точку вне экрана вокруг текущей позиции
+    игрока (живые + ожидающие ≤ `MaxAlive`);
   * первый спавн через 1.5 с, далее каждые 1.4 с; лимит проверяется через EntityQuery
     на `Rock`.
 * Таймер: первый спавн через 1.5 с, далее каждые 1.4 с; пока `RunState.Phase != Playing` —
   ничего не спавнит; лимит `MaxAlive` (по умолчанию 30) проверяется через `EntityQuery`
   на `Rock`.
-* Позиция: случайный угол и расстояние от игрока не меньше диагонали прямоугольника камеры
-  (`sqrt(halfWidth² + halfHeight²) + 3`), чтобы префаб появился за пределами экрана.
-  Дополнительно проверяется, что точка вне прямоугольника камеры и внутри поля с отступом 3 м.
-* Кандидат привязывается к центру клетки (`SnapToCellCenter`) и отбрасывается, если клетка
-  blocked или за границей поля; до 64 попыток.
+* Позиция: случайный угол и расстояние от игрока не меньше максимального расстояния до угла
+  видимого четырёхугольника земли (`CameraViewState`) + 3 м, чтобы префаб появился за
+  пределами экрана. Дополнительно проверяется, что точка вне четырёхугольника камеры
+  (`CameraViewMath.Contains(view, p, 1)` = false), внутри окна сетки, клетка не blocked и
+  её чанк загружен (`ChunkLoaded`); до 64 попыток. Пока `CameraViewState.Valid == 0`
+  (первый кадр) спавн откладывается.
 * RNG берётся из `RunState.Rng`, после попыток записывается обратно (детерминизм забега).
 * Спавн: `EntityManager.Instantiate` префаба; позиция заменяется на `(x, SpawnHeight, z)`,
   вращение и масштаб префаба сохраняются. Добавляется/обновляется `Rock`; если у префаба
@@ -438,12 +487,18 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 
 Подробности и инструкция по настройке сцены — `Assets/_Project/Docs/GrassSystem.md`. Кратко:
 
-* **Спавн** (`GrassSpawnSystem`, FixedStep после `RockLifecycleSystem`): батчами по `SpawnPerStep` до
-  `min(MaxAlive, FieldSettings.MaxGrassCount=100000)` в случайных точках поля вне blocked-клеток
-  и не ближе 1 м к косилке; RNG из `RunState`. Один раз подготавливает runtime-префаб: убирает
-  editor-only `EditorRenderData` (иначе Game-камера не рисует инстансы), добавляет `Grass` и
-  enableable-состояния `GrassIdle`/`GrassFlee`/`GrassDead`, включает `GrassIdle`, выставляет
-  стартовый клип покоя.
+* **Спавн** (`ChunkStreamSystem`, FixedStep первым): трава принадлежит чанкам, но существует
+  только у чанков в видимой трапеции камеры (`CameraViewState` + запас 3 м на активацию и
+  12 м на деактивацию). Ушедшие из вида чанки постепенно выгружают траву (бюджет
+  `UnloadEntitiesPerStep`). У активного чанка цель `ChunkStreamingSettings.GrassPerChunk`
+  (по умолчанию 4000); кадровый бюджет `GrassSpawner.SpawnPerStep` распределяется по
+  наименьшему отношению `Spawned/Target`, чтобы все видимые чанки заполнялись равномерно;
+  общий потолок `min(MaxAlive, MaxGrassCount=100000)`. Позиции — детерминированный RNG чанка
+  (`hash(RunState.Seed, coord, соль)`), вне blocked-клеток и не ближе 1 м к косилке. При
+  деактивации/выгрузке RNG чанка сбрасывается, поэтому при возврате трава отрастает заново
+  (бесконечный запас). Префаб травы один раз подготавливается: убирается editor-only `EditorRenderData`
+  (иначе Game-камера не рисует инстансы), добавляются `Grass` и enableable-состояния
+  `GrassIdle`/`GrassFlee`/`GrassDead`, включается `GrassIdle`, выставляется стартовый клип покоя.
 * **Состояния** — три enableable-компонента на каждой травинке, ровно один включён; на каждое
   состояние своя система, её запрос матчит только сущности с включённым компонентом:
   * `GrassIdleSystem` — если косилка ближе `FleeRadius`, выключает `GrassIdle`, включает
@@ -477,7 +532,13 @@ Dijkstra с весами 10/14 даёт действительно кратча�
 
 ## Камера
 
-* `CameraSystem` (ECS, Presentation) каждый кадр копирует XZ позиции косилки в `CameraRigState`
-  (со сдвигом назад по −Z под наклон) и ставит `CameraHeight`/`CameraZoom`.
-* `CameraRig` (MonoBehaviour, `LateUpdate`) применяет состояние к `Camera.main`; так как
-  камера — обычный Unity-объект, она не может быть чисто ECS-сущностью без моста.
+* Камера перспективная и смотрит строго на косилку: цель = корень косилки + `CameraTargetHeight`
+  (0.6 м), позиция = цель − `forward * CameraDistance`, поворот = `RotateX(CameraPitchDegrees)`
+  (без рыскания), вертикальный FOV = `CameraFieldOfView`. Параметры — константы `FieldSettings`.
+* `CameraSystem` (ECS, Presentation) каждый кадр пишет `CameraRigState` (позиция/поворот/FOV) и
+  `CameraViewState` (видимый четырёхугольник земли через `CameraViewMath.Build`).
+* `CameraRig` (MonoBehaviour, `LateUpdate`) включает `orthographic = false` и применяет
+  состояние к `Camera.main`; так как камера — обычный Unity-объект, она не может быть чисто
+  ECS-сущностью без моста.
+* Всё, что раньше считалось от ортографического прямоугольника (`CameraZoom`), переведено на
+  `CameraViewState` / `CameraViewMath.Contains`.

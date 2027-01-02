@@ -4,6 +4,7 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
+using Unity.Scenes;
 using Unity.Transforms;
 using UnityEngine;
 
@@ -26,6 +27,8 @@ namespace Game.Core.Systems
         bool m_WarnedMissingPrefab;
         ComponentType m_EditorRenderDataType;
         bool m_HasEditorRenderDataType;
+        EntityQuery m_PlayerQuery;
+        EntityQuery m_SceneQuery;
 
         public void OnCreate(ref SystemState state)
         {
@@ -33,6 +36,8 @@ namespace Game.Core.Systems
             m_HasEditorRenderDataType = TryFindEditorRenderDataType(out Type editorRenderDataType);
             if (m_HasEditorRenderDataType)
                 m_EditorRenderDataType = new ComponentType(editorRenderDataType);
+            m_PlayerQuery = state.GetEntityQuery(ComponentType.ReadOnly<PlayerTag>());
+            m_SceneQuery = state.GetEntityQuery(ComponentType.ReadOnly<SceneReference>());
         }
 
         static bool TryFindEditorRenderDataType(out Type type)
@@ -66,8 +71,7 @@ namespace Game.Core.Systems
                 return;
 
             // Idempotency: spawn only if no player exists yet.
-            var playerQuery = SystemAPI.QueryBuilder().WithAll<PlayerTag>().Build();
-            if (!playerQuery.IsEmptyIgnoreFilter)
+            if (!m_PlayerQuery.IsEmptyIgnoreFilter)
             {
                 m_Done = true;
                 return;
@@ -75,6 +79,11 @@ namespace Game.Core.Systems
 
             if (!SystemAPI.TryGetSingleton<MowerSpawner>(out MowerSpawner spawner))
             {
+                // While a SubScene is still streaming in, the baked MowerSpawner is simply not
+                // available yet: retry next frame instead of logging a false "missing" warning.
+                if (SubSceneStreaming.IsStreamingPending(state.WorldUnmanaged, m_SceneQuery))
+                    return;
+
                 if (!m_WarnedMissingSpawner)
                 {
                     Debug.LogWarning("MowerSpawnSystem: no MowerSpawner in the world. Add MowerSpawnerAuthoring to an object in the Field subscene and assign the mower prefab; the mower will not spawn.");

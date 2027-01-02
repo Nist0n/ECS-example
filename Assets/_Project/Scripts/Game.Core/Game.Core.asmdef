@@ -3,6 +3,7 @@
     "rootNamespace": "Game",
     "references": [
         "Unity.Entities",
+        "Unity.Scenes",
         "Unity.Mathematics",
         "Unity.Collections",
         "Unity.Burst",

@@ -15,7 +15,7 @@ namespace Game.Core.Systems
     /// with a cheap bounding circle before doing the full local-space zone test.
     /// </summary>
     [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
-    [UpdateAfter(typeof(GrassSpawnSystem))]
+    [UpdateAfter(typeof(ChunkStreamSystem))]
     [UpdateBefore(typeof(GrassIdleSystem))]
     [UpdateBefore(typeof(Unity.Physics.Systems.PhysicsSystemGroup))]
     public partial struct GrassCutSystem : ISystem

@@ -14,9 +14,11 @@ namespace Game.Core.Systems
     /// Owns the whole rock lifecycle:
     /// 1) hit rocks deal damage once and disappear;
     /// 2) every rock also relocates after its lifetime, so rocks cannot chase forever;
-    /// 3) removed rocks sit in a timer queue and respawn in a random free cell outside the
-    ///    camera around the player's current position;
-    /// 4) while the pool is not full, fresh rocks are added at the original interval.
+    /// 3) rocks whose chunk got unloaded (infinite world streaming) are retired into the same
+    ///    pending queue, so they respawn gradually on loaded chunks instead of all at once;
+    /// 4) removed rocks sit in a timer queue and respawn in a random free loaded cell outside
+    ///    the perspective camera footprint (<see cref="CameraViewState"/>) around the player;
+    /// 5) while the pool is not full, fresh rocks are added at the original interval.
     /// Alive + pending never exceeds <see cref="PrefabSpawner.MaxAlive"/>. All timing and random
     /// choices use the run RNG and freeze outside RunPhase.Playing.
     /// </summary>
@@ -89,8 +91,18 @@ namespace Game.Core.Systems
                 return;
             }
 
+            if (m_PendingDelays.Capacity < spawner.MaxAlive)
+                m_PendingDelays.Capacity = spawner.MaxAlive;
+
             if (!SystemAPI.TryGetSingleton<ObstacleGridData>(out ObstacleGridData grid))
                 return;
+
+            // Visible ground footprint of the perspective camera. Until the first camera update
+            // the view is invalid and TryFindSpawnPosition declines to spawn (retried next step).
+            CameraViewState view = SystemAPI.TryGetSingleton<CameraViewState>(out CameraViewState cameraView)
+                ? cameraView
+                : default;
+
 
             if (m_PlayerQuery.IsEmptyIgnoreFilter)
                 return;
@@ -109,19 +121,22 @@ namespace Game.Core.Systems
             for (int i = 0; i < m_PendingDelays.Count; i++)
                 m_PendingDelays[i] -= dt;
 
-            // Retire rocks that touched the mower or ran out of lifetime.
+            // Retire rocks that touched the mower, ran out of lifetime, or ended up in a chunk
+            // that ChunkStreamSystem unloaded (left behind when the player moved away).
             using (var rockEntities = m_RocksQuery.ToEntityArray(Allocator.Temp))
             {
                 for (int i = 0; i < rockEntities.Length; i++)
                 {
                     Entity rockEntity = rockEntities[i];
                     Rock rock = em.GetComponentData<Rock>(rockEntity);
+                    float2 rockXZ = em.GetComponentData<LocalTransform>(rockEntity).Position.xz;
 
                     bool hit = rock.HitMower != 0;
                     rock.LifetimeRemaining -= dt;
                     bool expired = rock.LifetimeRemaining <= 0f;
+                    bool unloaded = !grid.IsChunkLoaded(ChunkMath.ChunkOf(rockXZ));
 
-                    if (!hit && !expired)
+                    if (!hit && !expired && !unloaded)
                     {
                         em.SetComponentData(rockEntity, rock);
                         continue;
@@ -148,7 +163,7 @@ namespace Game.Core.Systems
                     continue;
                 }
 
-                if (!TryFindSpawnPosition(in grid, playerXZ, ref rng, out float2 position))
+                if (!TryFindSpawnPosition(in grid, in view, playerXZ, ref rng, out float2 position))
                 {
                     i++;
                     continue;
@@ -165,7 +180,7 @@ namespace Game.Core.Systems
                 m_SpawnTimer -= dt;
                 if (m_SpawnTimer <= 0f)
                 {
-                    if (TryFindSpawnPosition(in grid, playerXZ, ref rng, out float2 position))
+                    if (TryFindSpawnPosition(in grid, in view, playerXZ, ref rng, out float2 position))
                     {
                         SpawnRock(em, in spawner, position, ref rng);
                         alive++;
@@ -252,19 +267,24 @@ namespace Game.Core.Systems
 
         static bool TryFindSpawnPosition(
             in ObstacleGridData grid,
+            in CameraViewState view,
             float2 playerXZ,
             ref Unity.Mathematics.Random rng,
             out float2 result)
         {
             result = default;
 
-            var camera = Camera.main;
-            float aspect = camera != null ? camera.aspect : 16f / 9f;
-            float halfWidth = FieldSettings.CameraZoom * aspect;
-            float pitchRad = math.radians(FieldSettings.CameraPitchDegrees);
-            float halfHeight = FieldSettings.CameraZoom / math.max(math.sin(pitchRad), 0.1f);
-            float minDistance = math.sqrt(halfWidth * halfWidth + halfHeight * halfHeight) + SpawnMargin;
-            float limit = FieldSettings.HalfExtent - SpawnMargin;
+            // Without a valid camera view we cannot tell what is off-screen; retry next step.
+            if (view.Valid == 0)
+                return false;
+
+            // Spawn ring: just outside the farthest ground corner the perspective camera sees.
+            float maxCornerDistance = math.max(
+                math.max(math.distance(playerXZ, view.Corner0), math.distance(playerXZ, view.Corner1)),
+                math.max(math.distance(playerXZ, view.Corner2), math.distance(playerXZ, view.Corner3)));
+            float minDistance = maxCornerDistance + SpawnMargin;
+
+            int2 size = grid.Size;
 
             for (int attempt = 0; attempt < 64; attempt++)
             {
@@ -272,16 +292,20 @@ namespace Game.Core.Systems
                 float distance = minDistance + rng.NextFloat(0f, RespawnRingExtra);
                 float2 candidate = playerXZ + new float2(math.cos(angle), math.sin(angle)) * distance;
 
-                if (math.abs(candidate.x) > limit || math.abs(candidate.y) > limit)
+                // Must land inside the windowed grid (loaded world), never past its edge.
+                if (!IsInsideGrid(in grid, candidate, size))
                     continue;
 
-                // Respawn only outside the visible camera rectangle.
-                float2 relative = candidate - playerXZ;
-                if (math.abs(relative.x) < halfWidth + 1f && math.abs(relative.y) < halfHeight + 1f)
+                // Respawn only outside the visible camera footprint (+1 m safety margin).
+                if (CameraViewMath.Contains(in view, candidate, 1f))
                     continue;
 
                 candidate = SnapToCellCenter(in grid, candidate);
                 if (IsBlocked(in grid, candidate))
+                    continue;
+
+                // The target chunk must still be loaded (not draining after an unload).
+                if (!grid.IsChunkLoaded(ChunkMath.ChunkOf(candidate)))
                     continue;
 
                 result = candidate;
@@ -289,6 +313,13 @@ namespace Game.Core.Systems
             }
 
             return false;
+        }
+
+        static bool IsInsideGrid(in ObstacleGridData grid, float2 position, int2 size)
+        {
+            int x = (int)math.floor((position.x - grid.Origin.x) / grid.CellSize);
+            int z = (int)math.floor((position.y - grid.Origin.y) / grid.CellSize);
+            return x >= 0 && z >= 0 && x < size.x && z < size.y;
         }
 
         static float2 SnapToCellCenter(in ObstacleGridData grid, float2 position)

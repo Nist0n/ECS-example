@@ -12,16 +12,19 @@ namespace Game.Core.Systems
     /// resulting optimized skeleton pose. Runs in Simulation after Unity transforms have
     /// updated LocalToWorld, so newly spawned/moved prefabs animate with the current pose.
     /// Non-grass entities (mower, rocks) animate every frame. Grass is the dominant population
-    /// (up to 10000 skinned instances), so only tufts inside the orthographic camera rectangle
-    /// are sampled, and they are sampled every other frame in parallel. Off-screen grass keeps
-    /// its last rendered pose and costs no CPU time.
+    /// (tens of thousands of skinned instances), so only tufts inside the perspective camera's
+    /// ground footprint (<see cref="CameraViewState"/>) are sampled, and they are sampled every
+    /// other frame in parallel. Off-screen grass keeps its last rendered pose and costs no CPU.
     /// </summary>
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(TransformSystemGroup))]
     public partial struct AnimationPlayerSystem : ISystem
     {
-        const float CameraMargin = 3f;
-        const int GrassAnimationStride = 2;
+        // Grass skeletons are full rigs, and Kinemation recomputes their bounds whenever their
+        // bone buffers change. Sampling visible grass every fourth frame (15 Hz at 60 fps) keeps
+        // the sway smooth enough while cutting the skeleton-bounds and skinning update cost 2.7x
+        // compared to sampling every frame.
+        const int GrassAnimationStride = 4;
 
         int m_Frame;
 
@@ -42,32 +45,17 @@ namespace Game.Core.Systems
             if ((m_Frame % GrassAnimationStride) != 0)
                 return;
 
-            // Conservative XZ footprint of the angled orthographic camera with a safety margin.
-            // Before the first CameraSystem update the singleton is default (zoom 0), so treat
-            // that as "everything visible" for one frame to avoid leaving nearby grass in bind pose.
-            float2 cameraCenter = default;
-            float2 cameraHalfExtents = new float2(float.MaxValue, float.MaxValue);
-            if (SystemAPI.TryGetSingleton<CameraRigState>(out var camera) && camera.Zoom > 0f)
-            {
-                float aspect = UnityEngine.Screen.height > 0
-                    ? (float)UnityEngine.Screen.width / UnityEngine.Screen.height
-                    : 16f / 9f;
-                float pitchRad = math.radians(FieldSettings.CameraPitchDegrees);
-                float sinPitch = math.max(math.sin(pitchRad), 0.1f);
-                float tanPitch = math.max(math.tan(pitchRad), 0.1f);
-                // Orthographic camera is offset backwards along -Z; the ground point it looks at
-                // is player position (CameraSystem centers the view there).
-                cameraCenter = camera.Position.xz + new float2(0f, camera.Position.y / tanPitch);
-                cameraHalfExtents = new float2(
-                    camera.Zoom * aspect + CameraMargin,
-                    camera.Zoom / sinPitch + CameraMargin);
-            }
+            // Ground footprint of the perspective camera. Before the first CameraSystem update the
+            // singleton is invalid, which makes Contains() treat everything as visible for a frame
+            // so nearby grass does not stay in bind pose.
+            CameraViewState cameraView = default;
+            if (SystemAPI.TryGetSingleton<CameraViewState>(out var view))
+                cameraView = view;
 
             var grassJob = new GrassAnimationJob
             {
                 DeltaTime = deltaTime * GrassAnimationStride,
-                CameraCenter = cameraCenter,
-                CameraHalfExtents = cameraHalfExtents
+                CameraView = cameraView
             };
             state.Dependency = grassJob.ScheduleParallel(state.Dependency);
         }
@@ -102,9 +90,10 @@ namespace Game.Core.Systems
     [WithAll(typeof(Grass))]
     public partial struct GrassAnimationJob : IJobEntity
     {
+        const float CameraMargin = 3f;
+
         public float DeltaTime;
-        public float2 CameraCenter;
-        public float2 CameraHalfExtents;
+        public CameraViewState CameraView;
 
         [BurstCompile]
         public void Execute(
@@ -120,8 +109,7 @@ namespace Game.Core.Systems
         {
             // Skip off-screen grass completely: it keeps its last pose and costs no CPU.
             float2 position = localToWorld.Value.c3.xz;
-            float2 delta = math.abs(position - CameraCenter);
-            if (delta.x > CameraHalfExtents.x || delta.y > CameraHalfExtents.y)
+            if (!CameraViewMath.Contains(CameraView, position, CameraMargin))
                 return;
 
             AnimationPlayerUtilities.Sample(

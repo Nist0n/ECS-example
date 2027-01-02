@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
@@ -10,12 +12,14 @@ namespace Game.Core.Systems
     /// <summary>
     /// FixedStep, before physics. Recomputes the shared flow field (one 8-neighbour Dijkstra
     /// search from the player cell) only when the mower moves to a new grid cell. Straight steps
-    /// cost 10, diagonal steps cost 14 (≈√2 × 10), so paths use diagonals where that is shorter
+    /// cost 10, diagonal steps cost 14 (в‰€в€љ2 Г— 10), so paths use diagonals where that is shorter
     /// and never cut through obstacle corners. All rocks read the same direction table, so one
     /// search serves every agent.
     /// Uses a bucketed priority queue (Dial's algorithm) instead of a binary heap: edge weights
     /// are small integers (10 and 14), so processing cells in non-decreasing distance order needs
     /// only an array of bucket heads, which is much faster than log(n) heap sift operations.
+    /// Flow directions are written during relaxation (the settled cell that relaxes a neighbour
+    /// becomes its first step back towards the player), so no second pass over the grid is needed.
     /// Rebuilds are also throttled to at most one every other FixedStep while the mower moves
     /// (the mower travels ~0.27 m between rebuilds, smaller than one grid cell).
     /// </summary>
@@ -28,16 +32,28 @@ namespace Game.Core.Systems
         const int StraightCost = 10;
         const int DiagonalCost = 14;
 
-        // Direction codes: 0=+X, 1=-X, 2=+Z, 3=-Z, 4=+X+Z, 5=+X-Z, 6=-X+Z, 7=-X-Z.
+        // Direction codes pointing from a relaxed neighbour back to the cell that relaxed it.
+        // 0=+X, 1=-X, 2=+Z, 3=-Z, 4=+X+Z, 5=+X-Z, 6=-X+Z, 7=-X-Z.
+        const byte DirPosX = 0;
+        const byte DirNegX = 1;
+        const byte DirPosZ = 2;
+        const byte DirNegZ = 3;
+        const byte DirPosXPosZ = 4;
+        const byte DirPosXNegZ = 5;
+        const byte DirNegXPosZ = 6;
+        const byte DirNegXNegZ = 7;
+
         NativeArray<int> m_Distance;
         NativeArray<int> m_BucketHead;
         NativeArray<int> m_BucketNext;
         NativeArray<int> m_BucketCell;
         int m_MaxBucketUsed;
         int m_RebuildCooldown;
+        int m_GridVersion;
 
         public void OnCreate(ref SystemState state)
         {
+            m_GridVersion = int.MinValue;
             state.RequireForUpdate<RunState>();
             state.RequireForUpdate<ObstacleGridData>();
             state.RequireForUpdate<PlayerTag>();
@@ -45,7 +61,7 @@ namespace Game.Core.Systems
         }
 
         [BurstCompile]
-        public void OnUpdate(ref SystemState state)
+        public unsafe void OnUpdate(ref SystemState state)
         {
             if (SystemAPI.GetSingleton<RunState>().Phase != RunPhase.Playing)
                 return;
@@ -63,7 +79,11 @@ namespace Game.Core.Systems
                 (int)math.floor((playerPosition.z - origin.y) / cell));
             playerCell = math.clamp(playerCell, int2.zero, size - 1);
 
-            if (grid.ValueRO.FlowValid != 0 && math.all(grid.ValueRO.PlayerCell == playerCell))
+            // Rebuild when the player moved to a new cell, or when ChunkStreamSystem changed the
+            // window origin / blocked cells (bumped GridVersion and cleared FlowValid).
+            if (grid.ValueRO.FlowValid != 0 &&
+                grid.ValueRO.GridVersion == m_GridVersion &&
+                math.all(grid.ValueRO.PlayerCell == playerCell))
                 return;
 
             // Throttle while moving: skip one FixedStep between rebuilds.
@@ -73,9 +93,11 @@ namespace Game.Core.Systems
                 return;
             }
 
-            var blocked = grid.ValueRO.Blocked;
-            var flow = grid.ValueRO.Flow;
-            int count = size.x * size.y;
+            NativeArray<byte> blockedArray = grid.ValueRO.Blocked;
+            NativeArray<byte> flowArray = grid.ValueRO.Flow;
+            int width = size.x;
+            int height = size.y;
+            int count = width * height;
 
             if (!m_Distance.IsCreated || m_Distance.Length != count)
             {
@@ -94,22 +116,34 @@ namespace Game.Core.Systems
                 m_MaxBucketUsed = 0;
             }
 
+            int* distance = (int*)m_Distance.GetUnsafePtr();
+            int* bucketHead = (int*)m_BucketHead.GetUnsafePtr();
+            int* bucketNext = (int*)m_BucketNext.GetUnsafePtr();
+            int* bucketCell = (int*)m_BucketCell.GetUnsafePtr();
+            byte* blocked = (byte*)blockedArray.GetUnsafeReadOnlyPtr();
+            byte* flow = (byte*)flowArray.GetUnsafePtr();
+
+            // Reset the bucket heads used by previous rebuilds (m_MaxBucketUsed never shrinks,
+            // so every slot that could hold a stale node id from an earlier rebuild is reset).
             for (int i = 0; i <= m_MaxBucketUsed; i++)
-                m_BucketHead[i] = -1;
-            m_MaxBucketUsed = 0;
+                bucketHead[i] = -1;
+            int maxBucketUsed = 0;
 
             for (int i = 0; i < count; i++)
             {
-                m_Distance[i] = int.MaxValue;
+                distance[i] = int.MaxValue;
                 flow[i] = NoDirection;
             }
 
-            int playerIndex = playerCell.y * size.x + playerCell.x;
+            int playerIndex = playerCell.y * width + playerCell.x;
             int pending = 0;
-            m_NodeCount = 0;
+            int nodeCount = 0;
 
-            m_Distance[playerIndex] = 0;
-            BucketPush(playerIndex, 0, ref pending);
+            distance[playerIndex] = 0;
+            bucketCell[nodeCount] = playerIndex;
+            bucketNext[nodeCount] = bucketHead[0];
+            bucketHead[0] = nodeCount++;
+            pending++;
 
             int currentDistance = 0;
 
@@ -117,176 +151,176 @@ namespace Game.Core.Systems
             // its centre is blocked: the player's body may sit near an inflated cell centre.
             while (pending > 0)
             {
-                while (currentDistance <= m_MaxBucketUsed && m_BucketHead[currentDistance] < 0)
+                while (currentDistance <= maxBucketUsed && bucketHead[currentDistance] < 0)
                     currentDistance++;
 
-                if (currentDistance > m_MaxBucketUsed)
+                if (currentDistance > maxBucketUsed)
                     break;
 
-                int node = m_BucketHead[currentDistance];
-                m_BucketHead[currentDistance] = m_BucketNext[node];
+                int node = bucketHead[currentDistance];
+                bucketHead[currentDistance] = bucketNext[node];
                 pending--;
 
-                int index = m_BucketCell[node];
-                if (m_Distance[index] != currentDistance)
+                int index = bucketCell[node];
+                if (distance[index] != currentDistance)
                     continue;
 
-                int cx = index % size.x;
-                int cz = index / size.x;
-                int baseDistance = currentDistance;
+                int cx = index % width;
+                int cz = index / width;
+                int straightDistance = currentDistance + StraightCost;
+                int diagonalDistance = currentDistance + DiagonalCost;
 
-                // 4 straight neighbours.
-                TryRelax(cx + 1, cz, baseDistance + StraightCost, size, blocked, ref pending);
-                TryRelax(cx - 1, cz, baseDistance + StraightCost, size, blocked, ref pending);
-                TryRelax(cx, cz + 1, baseDistance + StraightCost, size, blocked, ref pending);
-                TryRelax(cx, cz - 1, baseDistance + StraightCost, size, blocked, ref pending);
-
-                // 4 diagonal neighbours. A diagonal step is only allowed when both orthogonal
-                // cells touching the corner are free, so the rock does not clip an obstacle.
-                int diagonalDistance = baseDistance + DiagonalCost;
-                TryRelaxDiagonal(cx, cz, 1, 1, diagonalDistance, size, blocked, ref pending);
-                TryRelaxDiagonal(cx, cz, 1, -1, diagonalDistance, size, blocked, ref pending);
-                TryRelaxDiagonal(cx, cz, -1, 1, diagonalDistance, size, blocked, ref pending);
-                TryRelaxDiagonal(cx, cz, -1, -1, diagonalDistance, size, blocked, ref pending);
-            }
-
-            // Each walkable cell points at the neighbour that gives its shortest path to the
-            // player (neighbour distance + step cost == cell distance).
-            for (int z = 0; z < size.y; z++)
-            for (int x = 0; x < size.x; x++)
-            {
-                int index = z * size.x + x;
-                if (blocked[index] != 0 || index == playerIndex)
-                    continue;
-
-                int cellDistance = m_Distance[index];
-                if (cellDistance == int.MaxValue)
-                    continue;
-
-                int bestTotal = int.MaxValue;
-                byte direction = NoDirection;
-
-                for (byte code = 0; code < 8; code++)
+                if (cx > 0 && cx < width - 1 && cz > 0 && cz < height - 1)
                 {
-                    int2 offset = DirectionOffset(code);
-                    int nx = x + offset.x;
-                    int nz = z + offset.y;
+                    // Interior fast path: every neighbour is in bounds, so no bounds checks.
+                    RelaxStraight(index + 1, straightDistance, DirNegX, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxStraight(index - 1, straightDistance, DirPosX, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxStraight(index + width, straightDistance, DirNegZ, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxStraight(index - width, straightDistance, DirPosZ, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
 
-                    if (!IsFree(nx, nz, size, blocked, playerIndex))
-                        continue;
-
-                    if (code >= 4 &&
-                        (!IsFree(nx, z, size, blocked, playerIndex) ||
-                         !IsFree(x, nz, size, blocked, playerIndex)))
-                        continue;
-
-                    int neighbour = nz * size.x + nx;
-                    int neighbourDistance = m_Distance[neighbour];
-                    if (neighbourDistance == int.MaxValue)
-                        continue;
-
-                    int total = neighbourDistance + (code < 4 ? StraightCost : DiagonalCost);
-                    if (total < bestTotal)
-                    {
-                        bestTotal = total;
-                        direction = code;
-                    }
+                    RelaxDiagonal(index + width + 1, index + 1, index + width, diagonalDistance, DirNegXNegZ, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxDiagonal(index - width + 1, index + 1, index - width, diagonalDistance, DirNegXPosZ, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxDiagonal(index + width - 1, index - 1, index + width, diagonalDistance, DirPosXNegZ, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    RelaxDiagonal(index - width - 1, index - 1, index - width, diagonalDistance, DirPosXPosZ, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
                 }
+                else
+                {
+                    // Border cells: the cell itself is inside the grid, its neighbours may not be.
+                    TryRelax(cx + 1, cz, straightDistance, DirNegX, width, height, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelax(cx - 1, cz, straightDistance, DirPosX, width, height, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelax(cx, cz + 1, straightDistance, DirNegZ, width, height, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelax(cx, cz - 1, straightDistance, DirPosZ, width, height, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
 
-                if (bestTotal == cellDistance)
-                    flow[index] = direction;
+                    TryRelaxDiagonal(cx, cz, 1, 1, diagonalDistance, DirNegXNegZ, width, height, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelaxDiagonal(cx, cz, 1, -1, diagonalDistance, DirNegXPosZ, width, height, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelaxDiagonal(cx, cz, -1, 1, diagonalDistance, DirPosXNegZ, width, height, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                    TryRelaxDiagonal(cx, cz, -1, -1, diagonalDistance, DirPosXPosZ, width, height, playerIndex, blocked, distance, flow, bucketHead, bucketNext, bucketCell, ref nodeCount, ref pending, ref maxBucketUsed);
+                }
             }
+
+            // Flow was written during relaxation: the neighbour that first relaxed a cell
+            // (in non-decreasing distance order) is its predecessor on the shortest path.
+            // The player cell keeps NoDirection.
 
             grid.ValueRW.PlayerCell = playerCell;
             grid.ValueRW.FlowValid = 1;
+            m_GridVersion = grid.ValueRO.GridVersion;
+            if (maxBucketUsed > m_MaxBucketUsed)
+                m_MaxBucketUsed = maxBucketUsed;
             m_RebuildCooldown = 1;
         }
 
-        int m_NodeCount;
-
-        void BucketPush(int cell, int distance, ref int pending)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static unsafe void RelaxStraight(
+            int neighbour, int newDistance, byte direction,
+            byte* blocked, int* distance, byte* flow,
+            int* bucketHead, int* bucketNext, int* bucketCell,
+            ref int nodeCount, ref int pending, ref int maxBucketUsed)
         {
-            int node = m_NodeCount++;
-            m_BucketCell[node] = cell;
-            m_BucketNext[node] = m_BucketHead[distance];
-            m_BucketHead[distance] = node;
-            if (distance > m_MaxBucketUsed)
-                m_MaxBucketUsed = distance;
+            if (blocked[neighbour] != 0 || newDistance >= distance[neighbour])
+                return;
+
+            distance[neighbour] = newDistance;
+            flow[neighbour] = direction;
+            int node = nodeCount++;
+            bucketCell[node] = neighbour;
+            bucketNext[node] = bucketHead[newDistance];
+            bucketHead[newDistance] = node;
+            if (newDistance > maxBucketUsed)
+                maxBucketUsed = newDistance;
             pending++;
         }
 
-        void TryRelax(
-            int nx, int nz, int newDistance,
-            int2 size, NativeArray<byte> blocked, ref int pending)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static unsafe void RelaxDiagonal(
+            int neighbour, int sideA, int sideB, int newDistance, byte direction, int playerIndex,
+            byte* blocked, int* distance, byte* flow,
+            int* bucketHead, int* bucketNext, int* bucketCell,
+            ref int nodeCount, ref int pending, ref int maxBucketUsed)
         {
-            if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
-                return;
-
-            int neighbour = nz * size.x + nx;
-            if (blocked[neighbour] != 0)
-                return;
-
-            if (newDistance >= m_Distance[neighbour])
-                return;
-
-            m_Distance[neighbour] = newDistance;
-            BucketPush(neighbour, newDistance, ref pending);
-        }
-
-        void TryRelaxDiagonal(
-            int x, int z, int dx, int dz, int newDistance,
-            int2 size, NativeArray<byte> blocked, ref int pending)
-        {
-            int nx = x + dx;
-            int nz = z + dz;
-            if (nx < 0 || nz < 0 || nx >= size.x || nz >= size.y)
-                return;
-
-            int neighbour = nz * size.x + nx;
             if (blocked[neighbour] != 0)
                 return;
 
             // No corner cutting: both side cells around the shared corner must be free.
-            if (!IsCellFree(x + dx, z, size, blocked) ||
-                !IsCellFree(x, z + dz, size, blocked))
+            if ((sideA != playerIndex && blocked[sideA] != 0) ||
+                (sideB != playerIndex && blocked[sideB] != 0))
                 return;
 
-            if (newDistance >= m_Distance[neighbour])
+            if (newDistance >= distance[neighbour])
                 return;
 
-            m_Distance[neighbour] = newDistance;
-            BucketPush(neighbour, newDistance, ref pending);
+            distance[neighbour] = newDistance;
+            flow[neighbour] = direction;
+            int node = nodeCount++;
+            bucketCell[node] = neighbour;
+            bucketNext[node] = bucketHead[newDistance];
+            bucketHead[newDistance] = node;
+            if (newDistance > maxBucketUsed)
+                maxBucketUsed = newDistance;
+            pending++;
         }
 
-        static bool IsCellFree(int x, int z, int2 size, NativeArray<byte> blocked)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static unsafe void TryRelax(
+            int nx, int nz, int newDistance, byte direction,
+            int width, int height,
+            byte* blocked, int* distance, byte* flow,
+            int* bucketHead, int* bucketNext, int* bucketCell,
+            ref int nodeCount, ref int pending, ref int maxBucketUsed)
         {
-            if (x < 0 || z < 0 || x >= size.x || z >= size.y)
-                return false;
-            return blocked[z * size.x + x] == 0;
+            if (nx < 0 || nz < 0 || nx >= width || nz >= height)
+                return;
+
+            RelaxStraight(nz * width + nx, newDistance, direction,
+                blocked, distance, flow, bucketHead, bucketNext, bucketCell,
+                ref nodeCount, ref pending, ref maxBucketUsed);
         }
 
-        static bool IsFree(int x, int z, int2 size, NativeArray<byte> blocked, int playerIndex)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static unsafe void TryRelaxDiagonal(
+            int x, int z, int dx, int dz, int newDistance, byte direction,
+            int width, int height, int playerIndex,
+            byte* blocked, int* distance, byte* flow,
+            int* bucketHead, int* bucketNext, int* bucketCell,
+            ref int nodeCount, ref int pending, ref int maxBucketUsed)
         {
-            if (x < 0 || z < 0 || x >= size.x || z >= size.y)
-                return false;
-            int index = z * size.x + x;
-            return index == playerIndex || blocked[index] == 0;
-        }
+            int nx = x + dx;
+            int nz = z + dz;
+            if (nx < 0 || nz < 0 || nx >= width || nz >= height)
+                return;
 
-        static int2 DirectionOffset(byte code)
-        {
-            switch (code)
-            {
-                case 0: return new int2(1, 0);
-                case 1: return new int2(-1, 0);
-                case 2: return new int2(0, 1);
-                case 3: return new int2(0, -1);
-                case 4: return new int2(1, 1);
-                case 5: return new int2(1, -1);
-                case 6: return new int2(-1, 1);
-                case 7: return new int2(-1, -1);
-                default: return int2.zero;
-            }
+            int neighbour = nz * width + nx;
+            if (blocked[neighbour] != 0)
+                return;
+
+            int sideAX = x + dx;
+            int sideAZ = z;
+            if (sideAX < 0 || sideAZ < 0 || sideAX >= width || sideAZ >= height)
+                return;
+            int sideA = sideAZ * width + sideAX;
+            if (sideA != playerIndex && blocked[sideA] != 0)
+                return;
+
+            int sideBX = x;
+            int sideBZ = z + dz;
+            if (sideBX < 0 || sideBZ < 0 || sideBX >= width || sideBZ >= height)
+                return;
+            int sideB = sideBZ * width + sideBX;
+            if (sideB != playerIndex && blocked[sideB] != 0)
+                return;
+
+            if (newDistance >= distance[neighbour])
+                return;
+
+            distance[neighbour] = newDistance;
+            flow[neighbour] = direction;
+            int node = nodeCount++;
+            bucketCell[node] = neighbour;
+            bucketNext[node] = bucketHead[newDistance];
+            bucketHead[newDistance] = node;
+            if (newDistance > maxBucketUsed)
+                maxBucketUsed = newDistance;
+            pending++;
         }
 
         public void OnDestroy(ref SystemState state)
